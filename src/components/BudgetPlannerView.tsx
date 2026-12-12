@@ -222,13 +222,30 @@ export const BudgetPlannerView: React.FC<{
                         <button
                           className="icon-btn"
                           title="Delete Plan"
+                          style={{
+                            color: '#FCA5A5',
+                            borderColor: 'rgba(252,165,165,0.4)',
+                            width: 'auto',
+                            padding: '0 10px',
+                            gap: 4,
+                            fontSize: 12,
+                            fontWeight: 600,
+                          }}
                           onClick={async () => {
+                            if (
+                              !window.confirm(
+                                `Delete tentative plan "${activePlan.tripName}"?`
+                              )
+                            ) {
+                              return;
+                            }
                             await TripRepository.deleteBudgetPlan(activePlan.id);
                             await loadPlans();
                             if (isOnline) void syncPendingQueue(true);
                           }}
                         >
-                          <Trash2 size={16} />
+                          <Trash2 size={15} />
+                          <span>Delete</span>
                         </button>
                       </>
                     )}
@@ -1005,6 +1022,19 @@ export const BudgetPlannerView: React.FC<{
                           }}
                         >
                           + Add Toll to Plan
+                        </button>
+                      )}
+                      {!isReadOnly && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          style={{ color: '#DC2626', borderColor: '#FCA5A5' }}
+                          onClick={async () => {
+                            if (!window.confirm('Delete saved route plan?')) return;
+                            await persistPlan({ ...activePlan, routePlan: undefined });
+                          }}
+                        >
+                          <Trash2 size={14} /> Delete Route
                         </button>
                       )}
                     </div>

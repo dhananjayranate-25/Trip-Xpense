@@ -1,3 +1,5 @@
+import type { RoutePlanSummary } from '../services/routePlanner';
+
 export type TripStatus = 'upcoming' | 'ongoing' | 'completed' | 'settled';
 export type MemberRole = 'owner' | 'admin' | 'member' | 'viewer';
 export type ExpenseCategory = string;
@@ -41,6 +43,7 @@ export interface BudgetPlan {
   currency: string;
   memberNames: string[];
   items: PlannedBudgetItem[];
+  routePlan?: RoutePlanSummary;
   isDeleted: boolean;
   syncStatus: SyncStatus;
   createdAt: number;

@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Edit3, Plus, Trash2, UserMinus, UserPlus } from 'lucide-react';
+import { Edit3, MapPin, Navigation, Plus, Trash2, UserMinus, UserPlus } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 import { TripRepository } from '../data/tripRepository';
 import { syncPendingQueue } from '../services/firebaseSync';
+import { computeShortestRoute, formatDuration } from '../services/routePlanner';
 import type { BudgetPlan, PlannedBudgetItem } from '../types/models';
 import { formatCurrency, parseToPaise, toEditableAmount } from '../utils/currency';
 
@@ -39,6 +40,16 @@ export const BudgetPlannerView: React.FC<{
   // Edit member name
   const [editingMemberIdx, setEditingMemberIdx] = useState<number | null>(null);
   const [memberDraft, setMemberDraft] = useState('');
+
+  // Route & Petrol planner
+  const [rStart, setRStart] = useState('');
+  const [rStopInput, setRStopInput] = useState('');
+  const [rStops, setRStops] = useState<string[]>([]);
+  const [rReturn, setRReturn] = useState(true);
+  const [rMileage, setRMileage] = useState('18');
+  const [rPetrolPrice, setRPetrolPrice] = useState('105');
+  const [rLoading, setRLoading] = useState(false);
+  const [rError, setRError] = useState<string | null>(null);
 
   const loadPlans = async () => {
     const list = await TripRepository.getBudgetPlans();
@@ -515,6 +526,214 @@ export const BudgetPlannerView: React.FC<{
                   );
                 })
               )}
+
+              <div className="card" style={{ marginTop: 14 }}>
+                <div className="row-between" style={{ marginBottom: 8 }}>
+                  <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <MapPin size={16} color="var(--teal)" /> Smart Spot & Route Planner (Free)
+                  </strong>
+                </div>
+                <p className="text-muted" style={{ marginTop: 0 }}>
+                  Find the shortest spot order to save KM, Petrol, and Travel Time.
+                </p>
+
+                {!isReadOnly && (
+                  <>
+                    {rError && <p className="text-error">{rError}</p>}
+                    <label className="label">Starting Point</label>
+                    <input
+                      className="field"
+                      value={rStart}
+                      onChange={(e) => setRStart(e.target.value)}
+                      placeholder="e.g. Pune"
+                    />
+                    <label className="label">Add Spot to Visit</label>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <input
+                        className="field"
+                        value={rStopInput}
+                        onChange={(e) => setRStopInput(e.target.value)}
+                        placeholder="e.g. Lonavala, Alibaug, Mahabaleshwar"
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ height: 42 }}
+                        onClick={() => {
+                          if (!rStopInput.trim()) return;
+                          setRStops([...rStops, rStopInput.trim()]);
+                          setRStopInput('');
+                        }}
+                      >
+                        <Plus size={16} />
+                      </button>
+                    </div>
+
+                    {rStops.length > 0 && (
+                      <div className="chip-row" style={{ marginBottom: 10 }}>
+                        {rStops.map((s, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            className="chip active"
+                            onClick={() => setRStops(rStops.filter((_, i) => i !== idx))}
+                          >
+                            {s} ×
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="grid-2">
+                      <div>
+                        <label className="label">Mileage (km/L)</label>
+                        <input
+                          className="field"
+                          type="number"
+                          step="0.1"
+                          value={rMileage}
+                          onChange={(e) => setRMileage(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="label">Petrol Price (₹/L)</label>
+                        <input
+                          className="field"
+                          type="number"
+                          step="0.1"
+                          value={rPetrolPrice}
+                          onChange={(e) => setRPetrolPrice(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="row-between" style={{ marginBottom: 10 }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+                        <input
+                          type="checkbox"
+                          checked={rReturn}
+                          onChange={(e) => setRReturn(e.target.checked)}
+                        />
+                        Round Trip (Return to Start)
+                      </label>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={rLoading}
+                        onClick={async () => {
+                          setRError(null);
+                          setRLoading(true);
+                          try {
+                            const stopsToUse = rStopInput.trim()
+                              ? [...rStops, rStopInput.trim()]
+                              : rStops;
+                            if (rStopInput.trim()) {
+                              setRStops(stopsToUse);
+                              setRStopInput('');
+                            }
+                            const summary = await computeShortestRoute({
+                              startSpot: rStart,
+                              stops: stopsToUse,
+                              returnToStart: rReturn,
+                              mileageKmPerL: Number.parseFloat(rMileage) || 18,
+                              petrolPricePerL: Number.parseFloat(rPetrolPrice) || 105,
+                            });
+                            await persistPlan({ ...activePlan, routePlan: summary });
+                          } catch (err) {
+                            setRError(err instanceof Error ? err.message : String(err));
+                          } finally {
+                            setRLoading(false);
+                          }
+                        }}
+                      >
+                        <Navigation size={15} />{' '}
+                        {rLoading ? 'Calculating...' : 'Optimize Route & Petrol'}
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {activePlan.routePlan && (
+                  <div
+                    style={{
+                      padding: 12,
+                      borderRadius: 12,
+                      background: 'var(--surface-alt)',
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    <div className="row-between" style={{ marginBottom: 6 }}>
+                      <strong>Best Route Order</strong>
+                      <span className="chip active">
+                        {activePlan.routePlan.totalDistanceKm} km •{' '}
+                        {formatDuration(activePlan.routePlan.totalDurationMinutes)}
+                      </span>
+                    </div>
+                    {activePlan.routePlan.isOfflineEstimate && (
+                      <div className="text-muted" style={{ marginBottom: 6 }}>
+                        Estimated via coordinates (OSRM busy/offline)
+                      </div>
+                    )}
+                    {activePlan.routePlan.legs.map((leg, idx) => (
+                      <div key={idx} className="row-between" style={{ padding: '4px 0', fontSize: 13 }}>
+                        <span>
+                          {idx + 1}. {leg.from} → {leg.to}
+                        </span>
+                        <strong>
+                          {leg.distanceKm} km ({formatDuration(leg.durationMinutes)})
+                        </strong>
+                      </div>
+                    ))}
+                    <div
+                      className="row-between"
+                      style={{
+                        marginTop: 8,
+                        paddingTop: 8,
+                        borderTop: '1px solid var(--border)',
+                      }}
+                    >
+                      <span>
+                        Est. Fuel: <strong>{activePlan.routePlan.estimatedFuelLiters} L</strong>
+                      </span>
+                      <strong className="text-teal">
+                        Petrol: {formatCurrency(activePlan.routePlan.estimatedPetrolPaise, cur)}
+                      </strong>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                      <a
+                        href={activePlan.routePlan.googleMapsUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-sm btn-outline"
+                        style={{ textDecoration: 'none' }}
+                      >
+                        Open in Google Maps
+                      </a>
+                      {!isReadOnly && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-teal"
+                          onClick={async () => {
+                            const rp = activePlan.routePlan!;
+                            const nextItems: PlannedBudgetItem[] = [
+                              ...activePlan.items,
+                              {
+                                id: uuidv4(),
+                                title: `Petrol (${rp.totalDistanceKm} km)`,
+                                amountPaise: rp.estimatedPetrolPaise,
+                                isPerPerson: false,
+                              },
+                            ];
+                            await persistPlan({ ...activePlan, items: nextItems });
+                          }}
+                        >
+                          + Add Petrol to Plan
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
             </>
           );
         })()

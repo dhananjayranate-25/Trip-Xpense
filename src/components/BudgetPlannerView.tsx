@@ -798,6 +798,7 @@ export const BudgetPlannerView: React.FC<{
 
                             const sameRouteAsSaved =
                               rp &&
+                              (rp.alternatives?.length ?? 0) > 0 &&
                               rp.startSpot.trim().toLowerCase() === startToUse.trim().toLowerCase() &&
                               rp.returnToStart === rReturn &&
                               rp.stops.length === stopsToUse.length &&
@@ -954,8 +955,44 @@ export const BudgetPlannerView: React.FC<{
                       </div>
                     )}
 
+                    {(activePlan.routePlan.alternatives?.length ?? 0) > 1 && (
+                      <div className="chip-row" style={{ marginBottom: 8 }}>
+                        {activePlan.routePlan.alternatives!.map((opt, idx) => {
+                          const isSel = (activePlan.routePlan!.selectedOptionIndex ?? 0) === idx;
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              disabled={rLoading}
+                              className={`chip ${isSel ? 'active' : ''}`}
+                              onClick={async () => {
+                                if (isSel) return;
+                                setRLoading(true);
+                                try {
+                                  const updated = await switchRouteOption(
+                                    activePlan.routePlan!,
+                                    idx
+                                  );
+                                  await persistPlan({ ...activePlan, routePlan: updated });
+                                } finally {
+                                  setRLoading(false);
+                                }
+                              }}
+                            >
+                              {idx === 0 ? 'Option 1 (Best)' : `Option ${idx + 1}`} •{' '}
+                              {opt.totalDistanceKm} km
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
                     <div className="row-between" style={{ marginBottom: 6 }}>
-                      <strong>Best Route Order</strong>
+                      <strong>
+                        {(activePlan.routePlan.selectedOptionIndex ?? 0) === 0
+                          ? 'Best Route Order'
+                          : `Option ${(activePlan.routePlan.selectedOptionIndex ?? 0) + 1} Route Order`}
+                      </strong>
                       <span className="chip active">
                         {activePlan.routePlan.totalDistanceKm} km •{' '}
                         {formatDuration(activePlan.routePlan.totalDurationMinutes)}

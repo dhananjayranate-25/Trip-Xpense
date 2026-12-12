@@ -1993,6 +1993,7 @@ export const TripDashboardView: React.FC<{
 
                             const sameRouteAsSaved =
                               rp &&
+                              (rp.alternatives?.length ?? 0) > 0 &&
                               rp.startSpot.trim().toLowerCase() === startToUse.trim().toLowerCase() &&
                               rp.returnToStart === trReturn &&
                               rp.stops.length === stopsToUse.length &&
@@ -2158,8 +2159,86 @@ export const TripDashboardView: React.FC<{
                       </div>
                     )}
 
+                    {(trip.plannedRoutePlan.alternatives?.length ?? 0) > 1 ? (
+                      <div className="chip-row" style={{ marginBottom: 8 }}>
+                        {trip.plannedRoutePlan.alternatives!.map((opt, idx) => {
+                          const isSel = (trip.plannedRoutePlan!.selectedOptionIndex ?? 0) === idx;
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              disabled={trLoading}
+                              className={`chip ${isSel ? 'active' : ''}`}
+                              onClick={async () => {
+                                if (isSel) return;
+                                setTrLoading(true);
+                                try {
+                                  const updated = await switchRouteOption(
+                                    trip.plannedRoutePlan!,
+                                    idx
+                                  );
+                                  await TripRepository.updateTrip(
+                                    trip.id,
+                                    { plannedRoutePlan: updated },
+                                    userId
+                                  );
+                                  await loadBundle();
+                                } finally {
+                                  setTrLoading(false);
+                                }
+                              }}
+                            >
+                              {idx === 0 ? 'Option 1 (Best)' : `Option ${idx + 1}`} •{' '}
+                              {opt.totalDistanceKm} km
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      canEdit &&
+                      trip.plannedRoutePlan.stops.length >= 2 && (
+                        <div className="chip-row" style={{ marginBottom: 8 }}>
+                          <span className="chip active">
+                            Option 1 (Best) • {trip.plannedRoutePlan.totalDistanceKm} km
+                          </span>
+                          <button
+                            type="button"
+                            className="chip"
+                            disabled={trLoading}
+                            onClick={async () => {
+                              setTrLoading(true);
+                              try {
+                                const rp = trip.plannedRoutePlan!;
+                                const summary = await computeShortestRoute({
+                                  startSpot: rp.startSpot,
+                                  stops: rp.stops,
+                                  returnToStart: rp.returnToStart,
+                                  mileageKmPerL: rp.mileageKmPerL,
+                                  petrolPricePerL: rp.petrolPricePerL,
+                                });
+                                await TripRepository.updateTrip(
+                                  trip.id,
+                                  { plannedRoutePlan: summary },
+                                  userId
+                                );
+                                await loadBundle();
+                              } finally {
+                                setTrLoading(false);
+                              }
+                            }}
+                          >
+                            {trLoading ? 'Loading...' : '+ Load Option 2 & 3'}
+                          </button>
+                        </div>
+                      )
+                    )}
+
                     <div className="row-between" style={{ marginBottom: 6 }}>
-                      <strong>Best Route Order</strong>
+                      <strong>
+                        {(trip.plannedRoutePlan.selectedOptionIndex ?? 0) === 0
+                          ? 'Best Route Order'
+                          : `Option ${(trip.plannedRoutePlan.selectedOptionIndex ?? 0) + 1} Route Order`}
+                      </strong>
                       <span className="chip active">
                         {trip.plannedRoutePlan.totalDistanceKm} km •{' '}
                         {formatDuration(trip.plannedRoutePlan.totalDurationMinutes)}

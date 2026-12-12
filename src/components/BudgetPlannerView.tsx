@@ -9,6 +9,7 @@ import {
   computeShortestRoute,
   formatDuration,
   searchPlaceSuggestions,
+  switchRouteOption,
   type PlaceSuggestion,
 } from '../services/routePlanner';
 import type { BudgetPlan, PlannedBudgetItem } from '../types/models';
@@ -778,6 +779,66 @@ export const BudgetPlannerView: React.FC<{
                     }}
                   >
                     <RouteMap routePlan={activePlan.routePlan} />
+
+                    {(activePlan.routePlan.alternatives?.length ?? 0) > 1 && (
+                      <div style={{ marginBottom: 10 }}>
+                        <strong style={{ display: 'block', marginBottom: 6, fontSize: 12 }}>
+                          Choose Route Option:
+                        </strong>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {activePlan.routePlan.alternatives!.map((opt, idx) => {
+                            const isSel = (activePlan.routePlan!.selectedOptionIndex ?? 0) === idx;
+                            const seq = [opt.legs[0]?.from, ...opt.legs.map((l) => l.to)]
+                              .filter(Boolean)
+                              .join(' → ');
+                            return (
+                              <button
+                                key={idx}
+                                type="button"
+                                disabled={rLoading}
+                                onClick={async () => {
+                                  if (isSel) return;
+                                  setRLoading(true);
+                                  try {
+                                    const updated = await switchRouteOption(
+                                      activePlan.routePlan!,
+                                      idx
+                                    );
+                                    await persistPlan({ ...activePlan, routePlan: updated });
+                                  } finally {
+                                    setRLoading(false);
+                                  }
+                                }}
+                                style={{
+                                  textAlign: 'left',
+                                  padding: '8px 10px',
+                                  borderRadius: 10,
+                                  cursor: 'pointer',
+                                  border: isSel
+                                    ? '1.5px solid var(--teal)'
+                                    : '1px solid var(--border)',
+                                  background: isSel
+                                    ? 'rgba(13, 148, 136, 0.12)'
+                                    : 'var(--surface)',
+                                  color: 'var(--text)',
+                                }}
+                              >
+                                <div className="row-between" style={{ fontSize: 12 }}>
+                                  <strong>{opt.label}</strong>
+                                  <strong className="text-teal">
+                                    {opt.totalDistanceKm} km • {formatDuration(opt.totalDurationMinutes)} •{' '}
+                                    {formatCurrency(opt.estimatedPetrolPaise, cur)}
+                                  </strong>
+                                </div>
+                                <div className="text-muted" style={{ marginTop: 2, fontSize: 11 }}>
+                                  {seq}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
                     {activePlan.routePlan.originalDistanceKm !== undefined && (
                       <div

@@ -17,6 +17,16 @@ export interface TollPlazaInfo {
   lon: number;
 }
 
+export interface RouteOption {
+  label: string;
+  orderIndices: number[];
+  legs: RouteLeg[];
+  totalDistanceKm: number;
+  totalDurationMinutes: number;
+  estimatedFuelLiters: number;
+  estimatedPetrolPaise: number;
+}
+
 export interface RoutePlanSummary {
   startSpot: string;
   stops: string[];
@@ -28,6 +38,8 @@ export interface RoutePlanSummary {
   totalDurationMinutes: number;
   estimatedFuelLiters: number;
   estimatedPetrolPaise: number;
+  alternatives?: RouteOption[];
+  selectedOptionIndex?: number;
   originalOrderLabels?: string[];
   originalDistanceKm?: number;
   originalDurationMinutes?: number;
@@ -160,26 +172,30 @@ async function fetchDistanceMatrix(points: GeoPoint[]): Promise<{
   }
 }
 
-function findShortestOrder(distancesKm: number[][], returnToStart: boolean): number[] {
+function findTopRouteOrders(
+  distancesKm: number[][],
+  returnToStart: boolean,
+  maxOptions = 3
+): number[][] {
   const n = distancesKm.length;
-  if (n <= 2) return returnToStart && n === 2 ? [0, 1, 0] : Array.from({ length: n }, (_, i) => i);
+  if (n <= 2) {
+    return [returnToStart && n === 2 ? [0, 1, 0] : Array.from({ length: n }, (_, i) => i)];
+  }
 
   const rest = Array.from({ length: n - 1 }, (_, i) => i + 1);
 
   if (rest.length <= 7) {
-    let bestCost = Infinity;
-    let bestPath: number[] = [];
+    const candidates: { order: number[]; cost: number }[] = [];
 
     const permute = (current: number[], remaining: number[], cost: number) => {
-      if (cost >= bestCost) return;
       if (remaining.length === 0) {
         const total = returnToStart
           ? cost + distancesKm[current[current.length - 1]][0]
           : cost;
-        if (total < bestCost) {
-          bestCost = total;
-          bestPath = returnToStart ? [...current, 0] : [...current];
-        }
+        candidates.push({
+          order: returnToStart ? [...current, 0] : [...current],
+          cost: total,
+        });
         return;
       }
       const last = current[current.length - 1];
@@ -191,7 +207,19 @@ function findShortestOrder(distancesKm: number[][], returnToStart: boolean): num
     };
 
     permute([0], rest, 0);
-    return bestPath;
+    candidates.sort((a, b) => a.cost - b.cost);
+
+    const picked: number[][] = [];
+    const seenKeys = new Set<string>();
+    for (const c of candidates) {
+      const key = c.order.join('-');
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        picked.push(c.order);
+        if (picked.length >= maxOptions) break;
+      }
+    }
+    return picked;
   }
 
   const visited = new Set<number>([0]);
@@ -211,7 +239,7 @@ function findShortestOrder(distancesKm: number[][], returnToStart: boolean): num
     path.push(nearest);
   }
   if (returnToStart) path.push(0);
-  return path;
+  return [path];
 }
 
 async function fetchDrivingGeometryAndHighways(orderedPoints: GeoPoint[]): Promise<{
@@ -353,34 +381,52 @@ export async function computeShortestRoute(params: {
     (origKm / params.mileageKmPerL) * params.petrolPricePerL * 100
   );
 
-  // 2. Suggested shortest order
-  const order = findShortestOrder(distancesKm, params.returnToStart);
-  const legs: RouteLeg[] = [];
-  let totalKm = 0;
-  let totalMin = 0;
-  for (let i = 0; i < order.length - 1; i++) {
-    const a = order[i];
-    const b = order[i + 1];
-    const km = Math.round(distancesKm[a][b] * 10) / 10;
-    const mins = Math.round(durationsMin[a][b]);
-    totalKm += km;
-    totalMin += mins;
-    legs.push({
-      from: points[a].label,
-      to: points[b].label,
-      distanceKm: km,
-      durationMinutes: mins,
-    });
-  }
+  // 2. Top 3 shortest route orders (Option 1 = Best, Option 2 & 3 = Alternates)
+  const topOrders = findTopRouteOrders(distancesKm, params.returnToStart, 3);
+  const buildOption = (ord: number[], idx: number): RouteOption => {
+    const oLegs: RouteLeg[] = [];
+    let oKm = 0;
+    let oMin = 0;
+    for (let i = 0; i < ord.length - 1; i++) {
+      const a = ord[i];
+      const b = ord[i + 1];
+      const km = Math.round(distancesKm[a][b] * 10) / 10;
+      const mins = Math.round(durationsMin[a][b]);
+      oKm += km;
+      oMin += mins;
+      oLegs.push({
+        from: points[a].label,
+        to: points[b].label,
+        distanceKm: km,
+        durationMinutes: mins,
+      });
+    }
+    oKm = Math.round(oKm * 10) / 10;
+    return {
+      label: idx === 0 ? 'Option 1 (Best Shortest)' : `Option ${idx + 1} (Alternate)`,
+      orderIndices: ord,
+      legs: oLegs,
+      totalDistanceKm: oKm,
+      totalDurationMinutes: oMin,
+      estimatedFuelLiters: Math.round((oKm / params.mileageKmPerL) * 10) / 10,
+      estimatedPetrolPaise: Math.round(
+        (oKm / params.mileageKmPerL) * params.petrolPricePerL * 100
+      ),
+    };
+  };
 
-  totalKm = Math.round(totalKm * 10) / 10;
-  const fuelLiters = Math.round((totalKm / params.mileageKmPerL) * 10) / 10;
-  const petrolPaise = Math.round((totalKm / params.mileageKmPerL) * params.petrolPricePerL * 100);
+  const alternatives = topOrders.map((ord, idx) => buildOption(ord, idx));
+  const best = alternatives[0];
+  const order = best.orderIndices;
+  const legs = best.legs;
+  const totalKm = best.totalDistanceKm;
+  const totalMin = best.totalDurationMinutes;
+  const fuelLiters = best.estimatedFuelLiters;
+  const petrolPaise = best.estimatedPetrolPaise;
 
   const orderedPoints = order.map((idx) => points[idx]);
   const { routeCoords, highwaysUsed } = await fetchDrivingGeometryAndHighways(orderedPoints);
   const tollPlazas = isOfflineEstimate ? [] : await fetchTollBoothsAlongRoute(routeCoords);
-  // Rough Indian NH toll estimate (~₹115 avg per toll plaza for car)
   const estimatedTollPaise = tollPlazas.length * 11500;
 
   const origin = encodeURIComponent(points[order[0]].label);
@@ -404,6 +450,8 @@ export async function computeShortestRoute(params: {
     totalDurationMinutes: totalMin,
     estimatedFuelLiters: fuelLiters,
     estimatedPetrolPaise: petrolPaise,
+    alternatives,
+    selectedOptionIndex: 0,
     originalOrderLabels: originalOrder.map((idx) => points[idx].label),
     originalDistanceKm: origKm,
     originalDurationMinutes: origMin,
@@ -418,6 +466,58 @@ export async function computeShortestRoute(params: {
     estimatedTollPaise,
     googleMapsUrl,
     isOfflineEstimate,
+  };
+}
+
+export async function switchRouteOption(
+  plan: RoutePlanSummary,
+  optionIndex: number
+): Promise<RoutePlanSummary> {
+  const opt = plan.alternatives?.[optionIndex];
+  if (!opt) return plan;
+
+  const allLabels = [plan.startSpot, ...plan.stops];
+  const points: GeoPoint[] = [];
+  for (const lbl of allLabels) {
+    points.push(await geocodePlace(lbl));
+  }
+
+  const orderedPoints = opt.orderIndices.map((idx) => points[idx]);
+  const { routeCoords, highwaysUsed } = await fetchDrivingGeometryAndHighways(orderedPoints);
+  const tollPlazas = plan.isOfflineEstimate ? [] : await fetchTollBoothsAlongRoute(routeCoords);
+  const estimatedTollPaise = tollPlazas.length * 11500;
+
+  const origin = encodeURIComponent(orderedPoints[0].label);
+  const destination = encodeURIComponent(orderedPoints[orderedPoints.length - 1].label);
+  const midStops = orderedPoints
+    .slice(1, -1)
+    .map((p) => encodeURIComponent(p.label))
+    .join('|');
+  const googleMapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}${
+    midStops ? `&waypoints=${midStops}` : ''
+  }&travelmode=driving`;
+
+  const origKm = plan.originalDistanceKm ?? opt.totalDistanceKm;
+  const origMin = plan.originalDurationMinutes ?? opt.totalDurationMinutes;
+  const origPetrol = plan.originalPetrolPaise ?? opt.estimatedPetrolPaise;
+
+  return {
+    ...plan,
+    legs: opt.legs,
+    totalDistanceKm: opt.totalDistanceKm,
+    totalDurationMinutes: opt.totalDurationMinutes,
+    estimatedFuelLiters: opt.estimatedFuelLiters,
+    estimatedPetrolPaise: opt.estimatedPetrolPaise,
+    selectedOptionIndex: optionIndex,
+    savedKm: Math.max(0, Math.round((origKm - opt.totalDistanceKm) * 10) / 10),
+    savedMinutes: Math.max(0, origMin - opt.totalDurationMinutes),
+    savedPetrolPaise: Math.max(0, origPetrol - opt.estimatedPetrolPaise),
+    routeCoords,
+    waypoints: orderedPoints.map((p) => ({ label: p.label, lat: p.lat, lon: p.lon })),
+    highwaysUsed,
+    tollPlazas,
+    estimatedTollPaise,
+    googleMapsUrl,
   };
 }
 

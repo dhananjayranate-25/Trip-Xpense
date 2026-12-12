@@ -48,7 +48,7 @@ import type {
   TripStatus,
 } from '../types/models';
 import { formatCurrency, parseToPaise, toEditableAmount } from '../utils/currency';
-import { CategoryDonutChart } from './Charts';
+import { CategoryDonutChart, DailyTrendChart, MemberBarChart } from './Charts';
 import { MemberDashboardView } from './MemberDashboardView';
 
 const CATEGORIES: ExpenseCategory[] = [
@@ -100,6 +100,7 @@ export const TripDashboardView: React.FC<{
   const [expenseSearch, setExpenseSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<ExpenseCategory | 'all'>('all');
   const [memberFilter, setMemberFilter] = useState<string>('all');
+  const [dateFilter, setDateFilter] = useState<string>('');
   const [deletedExpenseUndo, setDeletedExpenseUndo] = useState<Expense | null>(null);
 
   // Modals
@@ -120,7 +121,8 @@ export const TripDashboardView: React.FC<{
   // Add / Edit Expense state
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
 
-  // Add Contribution state
+  // Add / Edit Contribution state
+  const [editingContributionId, setEditingContributionId] = useState<string | null>(null);
   const [cMemberId, setCMemberId] = useState('');
   const [cAmount, setCAmount] = useState('');
   const [cMethod, setCMethod] = useState<PaymentMethod>('gpay');
@@ -253,6 +255,10 @@ export const TripDashboardView: React.FC<{
   const filteredExpenses = expenses.filter((e) => {
     if (categoryFilter !== 'all' && e.category !== categoryFilter) return false;
     if (memberFilter !== 'all' && e.paidByMemberId !== memberFilter) return false;
+    if (dateFilter) {
+      const expDay = new Date(e.expenseDate).toISOString().slice(0, 10);
+      if (expDay !== dateFilter) return false;
+    }
     if (expenseSearch.trim() && !e.title.toLowerCase().includes(expenseSearch.toLowerCase())) {
       return false;
     }
@@ -659,6 +665,7 @@ export const TripDashboardView: React.FC<{
                     className="btn btn-outline btn-sm"
                     onClick={() => {
                       if (activeMembers.length === 0) return;
+                      setEditingContributionId(null);
                       setCMemberId(activeMembers[0].id);
                       setCAmount('');
                       setCMethod('gpay');
@@ -689,16 +696,17 @@ export const TripDashboardView: React.FC<{
 
         {tab === 'expenses' && (
           <>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <input
                 className="field"
+                style={{ flex: 1, minWidth: 140 }}
                 placeholder="Search expenses..."
                 value={expenseSearch}
                 onChange={(e) => setExpenseSearch(e.target.value)}
               />
               <select
                 className="field"
-                style={{ width: 130 }}
+                style={{ width: 120 }}
                 value={memberFilter}
                 onChange={(e) => setMemberFilter(e.target.value)}
               >
@@ -709,6 +717,23 @@ export const TripDashboardView: React.FC<{
                   </option>
                 ))}
               </select>
+              <input
+                className="field"
+                type="date"
+                aria-label="Filter by date"
+                style={{ width: 140 }}
+                value={dateFilter}
+                onChange={(e) => setDateFilter(e.target.value)}
+              />
+              {dateFilter && (
+                <button
+                  className="btn btn-sm btn-outline"
+                  style={{ height: 42 }}
+                  onClick={() => setDateFilter('')}
+                >
+                  Clear
+                </button>
+              )}
             </div>
             <div className="chip-row">
               <button
@@ -893,6 +918,74 @@ export const TripDashboardView: React.FC<{
             ))}
 
             <div className="row-between" style={{ margin: '16px 0 8px' }}>
+              <h3 style={{ margin: 0 }}>Contributions ({contributions.length})</h3>
+              {canEdit && (
+                <button
+                  className="btn btn-sm btn-outline"
+                  onClick={() => {
+                    if (activeMembers.length === 0) return;
+                    setEditingContributionId(null);
+                    setCMemberId(activeMembers[0].id);
+                    setCAmount('');
+                    setCMethod('gpay');
+                    setCDesc('Extra Contribution');
+                    setModalError(null);
+                    setModal('add_contrib');
+                  }}
+                >
+                  <Plus size={14} /> Add Contribution
+                </button>
+              )}
+            </div>
+            {contributions.length === 0 ? (
+              <div className="card text-muted">No contributions recorded yet.</div>
+            ) : (
+              contributions.map((c) => (
+                <div key={c.id} className="card row-between">
+                  <div>
+                    <strong>{memberNameById[c.memberId] ?? 'Member'}</strong>{' '}
+                    <span className="text-muted">({c.paymentMethod})</span>
+                    <div className="text-muted">
+                      {c.description} • {new Date(c.contributedAt).toLocaleDateString()}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <strong className="text-success">{formatCurrency(c.amountPaise, cur)}</strong>
+                    {canEdit && (
+                      <>
+                        <button
+                          className="btn btn-sm btn-outline"
+                          title="Edit Contribution"
+                          onClick={() => {
+                            setEditingContributionId(c.id);
+                            setCMemberId(c.memberId);
+                            setCAmount(toEditableAmount(c.amountPaise));
+                            setCMethod(c.paymentMethod);
+                            setCDesc(c.description);
+                            setModalError(null);
+                            setModal('add_contrib');
+                          }}
+                        >
+                          <Edit3 size={13} />
+                        </button>
+                        <button
+                          className="btn btn-sm btn-danger"
+                          title="Delete Contribution"
+                          onClick={async () => {
+                            await TripRepository.softDeleteContribution(trip.id, c.id, userId);
+                            await loadBundle();
+                          }}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+
+            <div className="row-between" style={{ margin: '16px 0 8px' }}>
               <h3 style={{ margin: 0 }}>Account Transaction Ledger</h3>
               {canEdit && (
                 <button
@@ -951,7 +1044,37 @@ export const TripDashboardView: React.FC<{
               </div>
             ))}
 
-            <h3 style={{ margin: '16px 0 8px' }}>Optimized Settlement Suggestions</h3>
+            <div className="row-between" style={{ margin: '16px 0 8px' }}>
+              <h3 style={{ margin: 0 }}>Optimized Settlement Suggestions</h3>
+              <button
+                className="btn btn-sm btn-teal"
+                onClick={async () => {
+                  const lines = [
+                    `*Trip Xpense - ${trip.name}*`,
+                    `Total Expenses: ${formatCurrency(summary.totalExpensesPaise, cur)}`,
+                    '',
+                    '*Settlements:*',
+                    ...(suggestions.length === 0
+                      ? ['All balances settled!']
+                      : suggestions.map(
+                          (s) =>
+                            `• ${s.fromMemberName} -> ${s.toMemberName}: ${formatCurrency(s.amountPaise, cur)}`
+                        )),
+                  ].join('\n');
+                  if (navigator.share) {
+                    try {
+                      await navigator.share({ title: `${trip.name} Settlements`, text: lines });
+                      return;
+                    } catch {
+                      // fallback to WhatsApp URL
+                    }
+                  }
+                  window.open(`https://wa.me/?text=${encodeURIComponent(lines)}`, '_blank');
+                }}
+              >
+                <Share2 size={14} /> Share on WhatsApp
+              </button>
+            </div>
             {suggestions.length === 0 ? (
               <div className="card text-muted">All member balances are settled!</div>
             ) : (
@@ -1012,6 +1135,16 @@ export const TripDashboardView: React.FC<{
             <div className="card">
               <h3 style={{ marginTop: 0 }}>Category-wise Expenses</h3>
               <CategoryDonutChart expenses={expenses} currency={cur} />
+            </div>
+
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Member-wise Paid vs Expense Share</h3>
+              <MemberBarChart members={memberSummaries} currency={cur} />
+            </div>
+
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Daily Expense Trend</h3>
+              <DailyTrendChart expenses={expenses} currency={cur} />
             </div>
 
             <div className="card">
@@ -1177,21 +1310,35 @@ export const TripDashboardView: React.FC<{
       {modal === 'add_contrib' && (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0 }}>Add Contribution</h3>
+            <h3 style={{ marginTop: 0 }}>
+              {editingContributionId ? 'Edit Contribution' : 'Add Contribution'}
+            </h3>
             {modalError && <p className="text-error">{modalError}</p>}
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
                 setModalError(null);
                 try {
-                  await TripRepository.addContribution({
-                    tripId: trip.id,
-                    memberId: cMemberId,
-                    amountPaise: parseToPaise(cAmount),
-                    paymentMethod: cMethod,
-                    description: cDesc,
-                    actorUserId: userId,
-                  });
+                  if (editingContributionId) {
+                    await TripRepository.updateContribution({
+                      tripId: trip.id,
+                      contributionId: editingContributionId,
+                      memberId: cMemberId,
+                      amountPaise: parseToPaise(cAmount),
+                      paymentMethod: cMethod,
+                      description: cDesc,
+                      actorUserId: userId,
+                    });
+                  } else {
+                    await TripRepository.addContribution({
+                      tripId: trip.id,
+                      memberId: cMemberId,
+                      amountPaise: parseToPaise(cAmount),
+                      paymentMethod: cMethod,
+                      description: cDesc,
+                      actorUserId: userId,
+                    });
+                  }
                   setModal(null);
                   await loadBundle();
                 } catch (err) {

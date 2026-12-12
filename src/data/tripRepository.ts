@@ -655,6 +655,146 @@ export const TripRepository = {
     return contribId;
   },
 
+  async updateContribution(params: {
+    tripId: string;
+    contributionId: string;
+    memberId: string;
+    amountPaise: number;
+    paymentMethod: PaymentMethod;
+    description: string;
+    actorUserId: string;
+  }): Promise<void> {
+    if (params.amountPaise <= 0) throw new Error('Contribution must be greater than zero.');
+    const db = await getDb();
+    const oldContrib = await db.get('contributions', params.contributionId);
+    if (!oldContrib || oldContrib.isDeleted) throw new Error('Contribution not found.');
+
+    const accounts = await db.getAllFromIndex('accounts', 'by-trip', params.tripId);
+    const destType = params.paymentMethod === 'cash' ? 'common_cash' : 'common_online';
+    const newAcct = accounts.find((a) => !a.isDeleted && a.accountType === destType);
+    if (!newAcct) throw new Error('Destination account not found.');
+
+    const now = nowMs();
+
+    // Reverse old account balance
+    const oldAcct = await db.get('accounts', oldContrib.destinationAccountId);
+    if (oldAcct) {
+      const rev: Account = {
+        ...oldAcct,
+        balancePaise: oldAcct.balancePaise - oldContrib.amountPaise,
+        syncStatus: 'sync_pending',
+        updatedAt: now,
+      };
+      await db.put('accounts', rev);
+      await enqueueSync('accounts', rev.id, 'upsert', { ...rev }, params.tripId);
+    }
+
+    const freshNew = (await db.get('accounts', newAcct.id)) ?? newAcct;
+    const updNew: Account = {
+      ...freshNew,
+      balancePaise: freshNew.balancePaise + params.amountPaise,
+      syncStatus: 'sync_pending',
+      updatedAt: now,
+    };
+    await db.put('accounts', updNew);
+    await enqueueSync('accounts', updNew.id, 'upsert', { ...updNew }, params.tripId);
+
+    const updated: Contribution = {
+      ...oldContrib,
+      memberId: params.memberId,
+      destinationAccountId: updNew.id,
+      amountPaise: params.amountPaise,
+      paymentMethod: params.paymentMethod,
+      description: params.description.trim() || 'Contribution',
+      syncStatus: 'sync_pending',
+      updatedAt: now,
+    };
+    await db.put('contributions', updated);
+    await enqueueSync('contributions', updated.id, 'upsert', { ...updated }, params.tripId);
+
+    const txs = await db.getAllFromIndex('account_transactions', 'by-trip', params.tripId);
+    for (const tx of txs) {
+      if (tx.referenceId === oldContrib.id && !tx.isDeleted) {
+        const updTx: AccountTransaction = {
+          ...tx,
+          destinationAccountId: updNew.id,
+          memberId: params.memberId,
+          amountPaise: params.amountPaise,
+          paymentMethod: params.paymentMethod,
+          description: updated.description,
+          syncStatus: 'sync_pending',
+          updatedAt: now,
+        };
+        await db.put('account_transactions', updTx);
+        await enqueueSync('account_transactions', updTx.id, 'upsert', { ...updTx }, params.tripId);
+      }
+    }
+
+    await logAudit(
+      params.tripId,
+      'contribution',
+      updated.id,
+      'update',
+      params.actorUserId,
+      `Edited contribution (${oldContrib.amountPaise} -> ${updated.amountPaise} paise)`
+    );
+  },
+
+  async softDeleteContribution(
+    tripId: string,
+    contributionId: string,
+    actorUserId: string
+  ): Promise<void> {
+    const db = await getDb();
+    const contrib = await db.get('contributions', contributionId);
+    if (!contrib || contrib.isDeleted) return;
+    const now = nowMs();
+
+    const delContrib: Contribution = {
+      ...contrib,
+      isDeleted: true,
+      syncStatus: 'sync_pending',
+      updatedAt: now,
+    };
+    await db.put('contributions', delContrib);
+    await enqueueSync('contributions', delContrib.id, 'upsert', { ...delContrib }, tripId);
+
+    const acct = await db.get('accounts', contrib.destinationAccountId);
+    if (acct) {
+      const updAcct: Account = {
+        ...acct,
+        balancePaise: acct.balancePaise - contrib.amountPaise,
+        syncStatus: 'sync_pending',
+        updatedAt: now,
+      };
+      await db.put('accounts', updAcct);
+      await enqueueSync('accounts', updAcct.id, 'upsert', { ...updAcct }, tripId);
+    }
+
+    const txs = await db.getAllFromIndex('account_transactions', 'by-trip', tripId);
+    for (const tx of txs) {
+      if (tx.referenceId === contrib.id && !tx.isDeleted) {
+        const delTx: AccountTransaction = {
+          ...tx,
+          isDeleted: true,
+          syncStatus: 'sync_pending',
+          updatedAt: now,
+        };
+        await db.put('account_transactions', delTx);
+        await enqueueSync('account_transactions', delTx.id, 'upsert', { ...delTx }, tripId);
+      }
+    }
+
+    await logAudit(
+      tripId,
+      'contribution',
+      contrib.id,
+      'soft_delete',
+      actorUserId,
+      `Deleted contribution "${contrib.description}" (${contrib.amountPaise} paise)`
+    );
+  },
+
   async transferBetweenCommonAccounts(params: {
     tripId: string;
     cashToOnline: boolean;
@@ -805,6 +945,23 @@ export const TripRepository = {
         updatedAt: now,
       };
       await db.put('receipts', rec);
+      await enqueueSync(
+        'receipts',
+        rec.id,
+        'upsert',
+        {
+          id: rec.id,
+          tripId: rec.tripId,
+          fileName: rec.fileName,
+          mimeType: rec.mimeType,
+          dataUrl: rec.dataUrl,
+          uploadStatus: 'uploaded',
+          isDeleted: false,
+          createdAt: rec.createdAt,
+          updatedAt: rec.updatedAt,
+        },
+        params.tripId
+      );
     }
 
     const expense: Expense = {
@@ -1188,6 +1345,44 @@ export const TripRepository = {
       null,
       2
     );
+  },
+
+  async importAllJson(jsonText: string): Promise<number> {
+    const parsed = JSON.parse(jsonText) as Record<string, unknown[]>;
+    const db = await getDb();
+    let count = 0;
+
+    const storeMap: [string, string][] = [
+      ['trips', 'trips'],
+      ['members', 'trip_members'],
+      ['accounts', 'accounts'],
+      ['contributions', 'contributions'],
+      ['transactions', 'account_transactions'],
+      ['expenses', 'expenses'],
+      ['splits', 'expense_splits'],
+      ['settlements', 'settlements'],
+      ['auditLogs', 'audit_logs'],
+    ];
+
+    for (const [jsonKey, storeName] of storeMap) {
+      const items = parsed[jsonKey];
+      if (!Array.isArray(items)) continue;
+      for (const item of items) {
+        if (!item || typeof item !== 'object') continue;
+        const rec = item as { id?: string; tripId?: string };
+        if (!rec.id) continue;
+        await db.put(storeName as 'trips', item as Trip);
+        await enqueueSync(
+          storeName,
+          rec.id,
+          'upsert',
+          item as Record<string, unknown>,
+          rec.tripId ?? (storeName === 'trips' ? rec.id : undefined)
+        );
+        count++;
+      }
+    }
+    return count;
   },
 
   async getPendingSyncCount(): Promise<number> {

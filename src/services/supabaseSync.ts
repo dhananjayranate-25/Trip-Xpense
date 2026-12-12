@@ -28,6 +28,7 @@ type SyncableStore =
   | 'expenses'
   | 'expense_splits'
   | 'settlements'
+  | 'receipts'
   | 'audit_logs';
 
 const SYNCABLE_STORES = new Set<SyncableStore>([
@@ -39,6 +40,7 @@ const SYNCABLE_STORES = new Set<SyncableStore>([
   'expenses',
   'expense_splits',
   'settlements',
+  'receipts',
   'audit_logs',
 ]);
 

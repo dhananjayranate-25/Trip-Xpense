@@ -11,6 +11,7 @@ import {
   Settings,
   Sun,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { TripRepository } from '../data/tripRepository';
 import { computeMemberSummaries, computeTripSummary } from '../domain/financialEngine';
@@ -508,6 +509,35 @@ export const TripsHomeView: React.FC<{
             >
               <Download size={16} /> Export Full JSON Backup
             </button>
+            {!isReadOnly && (
+              <label
+                className="btn btn-teal"
+                style={{ width: '100%', marginBottom: 10, cursor: 'pointer' }}
+              >
+                <Upload size={16} /> Import JSON Backup
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  style={{ display: 'none' }}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      const text = await file.text();
+                      const count = await TripRepository.importAllJson(text);
+                      setShowSettings(false);
+                      setSyncMessage(`Restored ${count} records from backup.`);
+                      await loadData();
+                      if (isOnline) void syncPendingQueue(true).then(() => loadData());
+                    } catch (err) {
+                      window.alert(
+                        err instanceof Error ? err.message : 'Invalid backup JSON file.'
+                      );
+                    }
+                  }}
+                />
+              </label>
+            )}
             <button
               className="btn btn-primary"
               style={{ width: '100%' }}

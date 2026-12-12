@@ -3,6 +3,7 @@ import { TripDashboardView } from './components/TripDashboardView';
 import { TripsHomeView } from './components/TripsHomeView';
 import { TripRepository } from './data/tripRepository';
 import { getDb } from './db/indexedDb';
+import { syncPendingQueue } from './services/firebaseSync';
 import type { AppUser } from './types/models';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -50,11 +51,17 @@ export const App: React.FC = () => {
           : 'light';
       setTheme(resolvedTheme);
       document.documentElement.setAttribute('data-theme', resolvedTheme);
+      if (navigator.onLine) {
+        await syncPendingQueue(true);
+      }
       setBooting(false);
     };
     void boot();
 
-    const onOnline = () => setIsOnline(true);
+    const onOnline = () => {
+      setIsOnline(true);
+      void syncPendingQueue(true);
+    };
     const onOffline = () => setIsOnline(false);
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();

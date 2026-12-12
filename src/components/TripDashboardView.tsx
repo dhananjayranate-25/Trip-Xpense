@@ -26,6 +26,7 @@ import {
   type SplitAllocation,
 } from '../domain/splitCalculator';
 import { exportCompleteTripPdf } from '../services/pdfReports';
+import { syncPendingQueue } from '../services/firebaseSync';
 import type {
   Account,
   AccountTransaction,
@@ -146,6 +147,9 @@ export const TripDashboardView: React.FC<{
   const [sMethod, setSMethod] = useState<PaymentMethod>('gpay');
 
   const loadBundle = async () => {
+    if (typeof navigator !== 'undefined' && navigator.onLine) {
+      await syncPendingQueue(true);
+    }
     const b = await TripRepository.getTripBundle(tripId);
     setTrip(b.trip ?? null);
     setMembers(b.members);

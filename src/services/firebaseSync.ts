@@ -12,6 +12,7 @@ import {
 import { getFirestore, doc, setDoc, serverTimestamp, type Firestore } from 'firebase/firestore';
 import { getStorage, ref, uploadBytes, getDownloadURL, type FirebaseStorage } from 'firebase/storage';
 import { getDb } from '../db/indexedDb';
+import { isSupabaseConfigured, syncWithSupabase } from './supabaseSync';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY as string | undefined,
@@ -88,6 +89,17 @@ export interface SyncResult {
 }
 
 export async function syncPendingQueue(isOnline: boolean): Promise<SyncResult> {
+  if (isSupabaseConfigured()) {
+    const res = await syncWithSupabase(isOnline);
+    return {
+      status: res.status,
+      syncedCount: res.pushedCount + res.pulledCount,
+      failedCount: res.failedCount,
+      pendingCount: res.pendingCount,
+      message: res.message,
+    };
+  }
+
   const idb = await getDb();
   const queue = await idb.getAll('sync_queue');
   const pending = queue.filter((q) => q.status === 'pending' || q.status === 'failed');

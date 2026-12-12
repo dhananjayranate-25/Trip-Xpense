@@ -82,7 +82,14 @@ export const BudgetPlannerView: React.FC<{
 
   useEffect(() => {
     void loadPlans();
-  }, []);
+    if (isOnline) {
+      void syncPendingQueue(true).then((res) => {
+        if (res.syncedCount > 0) {
+          void loadPlans();
+        }
+      });
+    }
+  }, [isOnline]);
 
   useEffect(() => {
     if (rStart.trim().length < 3) {

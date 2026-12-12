@@ -1962,6 +1962,61 @@ export const TripDashboardView: React.FC<{
                     }}
                   >
                     <RouteMap routePlan={trip.plannedRoutePlan} />
+
+                    {trip.plannedRoutePlan.originalDistanceKm !== undefined && (
+                      <div
+                        style={{
+                          padding: 10,
+                          borderRadius: 10,
+                          background: 'var(--surface)',
+                          border: '1px solid var(--border)',
+                          marginBottom: 10,
+                          fontSize: 12,
+                        }}
+                      >
+                        <strong style={{ display: 'block', marginBottom: 4 }}>
+                          Your Order vs Suggested Best Order
+                        </strong>
+                        <div className="row-between">
+                          <span className="text-muted">Your Order:</span>
+                          <span>
+                            {trip.plannedRoutePlan.originalDistanceKm} km •{' '}
+                            {formatDuration(trip.plannedRoutePlan.originalDurationMinutes ?? 0)} •{' '}
+                            {formatCurrency(trip.plannedRoutePlan.originalPetrolPaise ?? 0, cur)}
+                          </span>
+                        </div>
+                        <div className="row-between" style={{ marginTop: 2 }}>
+                          <span className="text-teal" style={{ fontWeight: 700 }}>
+                            Suggested Best:
+                          </span>
+                          <strong className="text-teal">
+                            {trip.plannedRoutePlan.totalDistanceKm} km •{' '}
+                            {formatDuration(trip.plannedRoutePlan.totalDurationMinutes)} •{' '}
+                            {formatCurrency(trip.plannedRoutePlan.estimatedPetrolPaise, cur)}
+                          </strong>
+                        </div>
+                        {(trip.plannedRoutePlan.savedKm ?? 0) > 0 ? (
+                          <div
+                            style={{
+                              marginTop: 6,
+                              paddingTop: 6,
+                              borderTop: '1px solid var(--border)',
+                              color: 'var(--success)',
+                              fontWeight: 700,
+                            }}
+                          >
+                            Savings: {trip.plannedRoutePlan.savedKm} km •{' '}
+                            {formatDuration(trip.plannedRoutePlan.savedMinutes ?? 0)} •{' '}
+                            {formatCurrency(trip.plannedRoutePlan.savedPetrolPaise ?? 0, cur)} Petrol
+                          </div>
+                        ) : (
+                          <div className="text-muted" style={{ marginTop: 4 }}>
+                            Your typed order is already the shortest route!
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     <div className="row-between" style={{ marginBottom: 6 }}>
                       <strong>Best Route Order</strong>
                       <span className="chip active">
@@ -1975,11 +2030,81 @@ export const TripDashboardView: React.FC<{
                         <strong>{leg.distanceKm} km ({formatDuration(leg.durationMinutes)})</strong>
                       </div>
                     ))}
+                    {(trip.plannedRoutePlan.highwaysUsed?.length ?? 0) > 0 && (
+                      <div style={{ marginTop: 8, fontSize: 12 }}>
+                        <strong>Highways: </strong>
+                        <span className="text-muted">
+                          {trip.plannedRoutePlan.highwaysUsed!.join(', ')}
+                        </span>
+                      </div>
+                    )}
+                    <div style={{ marginTop: 8, fontSize: 12 }}>
+                      <strong>
+                        Toll Plazas ({trip.plannedRoutePlan.tollPlazas?.length ?? 0}):{' '}
+                      </strong>
+                      {(trip.plannedRoutePlan.tollPlazas?.length ?? 0) > 0 ? (
+                        <span className="text-muted">
+                          {trip.plannedRoutePlan.tollPlazas!.map((t) => t.name).join(' • ')} (Est.{' '}
+                          {formatCurrency(trip.plannedRoutePlan.estimatedTollPaise ?? 0, cur)})
+                        </span>
+                      ) : (
+                        <span className="text-muted">No major toll booths detected on route</span>
+                      )}
+                    </div>
                     <div className="row-between" style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
-                      <span>Tolls: <strong>{trip.plannedRoutePlan.tollPlazas?.length ?? 0}</strong></span>
+                      <span>Est. Fuel: <strong>{trip.plannedRoutePlan.estimatedFuelLiters} L</strong></span>
                       <strong className="text-teal">
                         Petrol: {formatCurrency(trip.plannedRoutePlan.estimatedPetrolPaise, cur)}
                       </strong>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                      <a
+                        href={trip.plannedRoutePlan.googleMapsUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-sm btn-outline"
+                        style={{ textDecoration: 'none' }}
+                      >
+                        Open in Google Maps
+                      </a>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-teal"
+                          onClick={() =>
+                            saveItems([
+                              ...items,
+                              {
+                                id: `${Date.now()}-petrol`,
+                                title: `Petrol (${trip.plannedRoutePlan!.totalDistanceKm} km)`,
+                                amountPaise: trip.plannedRoutePlan!.estimatedPetrolPaise,
+                                isPerPerson: false,
+                              },
+                            ])
+                          }
+                        >
+                          + Add Petrol to Plan
+                        </button>
+                      )}
+                      {canEdit && (trip.plannedRoutePlan.estimatedTollPaise ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          onClick={() =>
+                            saveItems([
+                              ...items,
+                              {
+                                id: `${Date.now()}-toll`,
+                                title: `Toll (${trip.plannedRoutePlan!.tollPlazas?.length ?? 0} Plazas)`,
+                                amountPaise: trip.plannedRoutePlan!.estimatedTollPaise ?? 0,
+                                isPerPerson: false,
+                              },
+                            ])
+                          }
+                        >
+                          + Add Toll to Plan
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}

@@ -33,6 +33,7 @@ import {
   cacheSelectedPlace,
   computeShortestRoute,
   formatDuration,
+  recalculateRouteFuel,
   searchPlaceSuggestions,
   switchRouteOption,
   type PlaceSuggestion,
@@ -183,6 +184,7 @@ export const TripDashboardView: React.FC<{
   } | null>(null);
 
   // Budget Planner state
+  const [editingPlannedId, setEditingPlannedId] = useState<string | null>(null);
   const [pTitle, setPTitle] = useState('');
   const [pAmount, setPAmount] = useState('');
   const [pPeople, setPPeople] = useState('');
@@ -218,6 +220,14 @@ export const TripDashboardView: React.FC<{
     setSettlements(b.settlements);
     setReceipts(b.receipts);
     setAuditLogs(b.auditLogs);
+    if (b.trip?.plannedRoutePlan && !trStart) {
+      const rp = b.trip.plannedRoutePlan;
+      setTrStart(rp.startSpot);
+      setTrStops(rp.stops);
+      setTrReturn(rp.returnToStart);
+      setTrMileage(String(rp.mileageKmPerL));
+      setTrPetrolPrice(String(rp.petrolPricePerL));
+    }
 
     if (withBackgroundSync && typeof navigator !== 'undefined' && navigator.onLine) {
       void syncPendingQueue(true).then(async (res) => {
@@ -1652,17 +1662,30 @@ export const TripDashboardView: React.FC<{
                       try {
                         const amt = parseToPaise(pAmount);
                         if (amt <= 0) return;
-                        const next = [
-                          ...items,
-                          {
-                            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                            title: pTitle.trim(),
-                            amountPaise: amt,
-                            isPerPerson: pIsPerPerson,
-                          },
-                        ];
+                        const next = editingPlannedId
+                          ? items.map((it) =>
+                              it.id === editingPlannedId
+                                ? {
+                                    ...it,
+                                    title: pTitle.trim(),
+                                    amountPaise: amt,
+                                    isPerPerson: pIsPerPerson,
+                                  }
+                                : it
+                            )
+                          : [
+                              ...items,
+                              {
+                                id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                                title: pTitle.trim(),
+                                amountPaise: amt,
+                                isPerPerson: pIsPerPerson,
+                              },
+                            ];
+                        setEditingPlannedId(null);
                         setPTitle('');
                         setPAmount('');
+                        setPIsPerPerson(false);
                         await saveItems(next);
                       } catch (err) {
                         window.alert(err instanceof Error ? err.message : String(err));
@@ -1723,9 +1746,25 @@ export const TripDashboardView: React.FC<{
                           style={{ marginBottom: 0 }}
                         />
                       </div>
-                      <button type="submit" className="btn btn-teal">
-                        <Plus size={16} /> Add Estimate
-                      </button>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        {editingPlannedId && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline"
+                            onClick={() => {
+                              setEditingPlannedId(null);
+                              setPTitle('');
+                              setPAmount('');
+                              setPIsPerPerson(false);
+                            }}
+                          >
+                            Cancel
+                          </button>
+                        )}
+                        <button type="submit" className="btn btn-teal">
+                          <Plus size={16} /> {editingPlannedId ? 'Save Item' : 'Add Estimate'}
+                        </button>
+                      </div>
                     </div>
                   </form>
                 </div>
@@ -1776,12 +1815,27 @@ export const TripDashboardView: React.FC<{
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <strong>{formatCurrency(effective, cur)}</strong>
                         {canEdit && (
-                          <button
-                            className="btn btn-sm btn-danger"
-                            onClick={() => saveItems(items.filter((x) => x.id !== it.id))}
-                          >
-                            <Trash2 size={13} />
-                          </button>
+                          <>
+                            <button
+                              className="btn btn-sm btn-outline"
+                              title="Edit Item"
+                              onClick={() => {
+                                setEditingPlannedId(it.id);
+                                setPTitle(it.title);
+                                setPAmount(toEditableAmount(it.amountPaise));
+                                setPIsPerPerson(Boolean(it.isPerPerson));
+                              }}
+                            >
+                              <Edit3 size={13} />
+                            </button>
+                            <button
+                              className="btn btn-sm btn-danger"
+                              title="Delete Item"
+                              onClick={() => saveItems(items.filter((x) => x.id !== it.id))}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
@@ -1920,20 +1974,41 @@ export const TripDashboardView: React.FC<{
                           setTrError(null);
                           setTrLoading(true);
                           try {
+                            const rp = trip.plannedRoutePlan;
+                            const startToUse = trStart.trim() || rp?.startSpot || '';
                             const stopsToUse = trStopInput.trim()
                               ? [...trStops, trStopInput.trim()]
-                              : trStops;
+                              : trStops.length > 0
+                                ? trStops
+                                : rp?.stops ?? [];
                             if (trStopInput.trim()) {
                               setTrStops(stopsToUse);
                               setTrStopInput('');
                             }
-                            const summary = await computeShortestRoute({
-                              startSpot: trStart,
-                              stops: stopsToUse,
-                              returnToStart: trReturn,
-                              mileageKmPerL: Number.parseFloat(trMileage) || 18,
-                              petrolPricePerL: Number.parseFloat(trPetrolPrice) || 105,
-                            });
+                            if (!trStart.trim() && startToUse) setTrStart(startToUse);
+                            if (trStops.length === 0 && stopsToUse.length > 0) setTrStops(stopsToUse);
+
+                            const mileageNum = Number.parseFloat(trMileage) || 18;
+                            const priceNum = Number.parseFloat(trPetrolPrice) || 105;
+
+                            const sameRouteAsSaved =
+                              rp &&
+                              rp.startSpot.trim().toLowerCase() === startToUse.trim().toLowerCase() &&
+                              rp.returnToStart === trReturn &&
+                              rp.stops.length === stopsToUse.length &&
+                              rp.stops.every(
+                                (s, idx) => s.trim().toLowerCase() === stopsToUse[idx].trim().toLowerCase()
+                              );
+
+                            const summary = sameRouteAsSaved
+                              ? recalculateRouteFuel(rp, mileageNum, priceNum)
+                              : await computeShortestRoute({
+                                  startSpot: startToUse,
+                                  stops: stopsToUse,
+                                  returnToStart: trReturn,
+                                  mileageKmPerL: mileageNum,
+                                  petrolPricePerL: priceNum,
+                                });
                             await TripRepository.updateTrip(
                               trip.id,
                               { plannedRoutePlan: summary },

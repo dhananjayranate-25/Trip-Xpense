@@ -1,10 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { AuthView } from './components/AuthView';
 import { TripDashboardView } from './components/TripDashboardView';
 import { TripsHomeView } from './components/TripsHomeView';
 import { TripRepository } from './data/tripRepository';
 import { getDb } from './db/indexedDb';
-import { firebaseSignOut } from './services/firebaseSync';
 import type { AppUser } from './types/models';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -29,6 +27,19 @@ export const App: React.FC = () => {
       const users = await db.getAll('users');
       if (users.length > 0) {
         setUser(users[0]);
+      } else {
+        const now = Date.now();
+        const defaultUser: AppUser = {
+          id: 'local-default-user',
+          email: 'local@tripxpense.app',
+          displayName: 'Owner',
+          defaultCurrency: 'INR',
+          isFirebaseBacked: false,
+          createdAt: now,
+          updatedAt: now,
+        };
+        await TripRepository.saveUser(defaultUser);
+        setUser(defaultUser);
       }
       const settings = await TripRepository.getSettings();
       const resolvedTheme =
@@ -74,16 +85,12 @@ export const App: React.FC = () => {
     setInstallPrompt(null);
   };
 
-  if (booting) {
+  if (booting || !user) {
     return (
       <div className="app-shell" style={{ justifyContent: 'center', alignItems: 'center' }}>
         <p>Loading Trip Xpense...</p>
       </div>
     );
-  }
-
-  if (!user) {
-    return <AuthView onSignedIn={(u) => setUser(u)} />;
   }
 
   if (selectedTripId) {
@@ -103,12 +110,6 @@ export const App: React.FC = () => {
       theme={theme}
       onToggleTheme={toggleTheme}
       onOpenTrip={(id) => setSelectedTripId(id)}
-      onLogout={async () => {
-        await firebaseSignOut();
-        const db = await getDb();
-        await db.clear('users');
-        setUser(null);
-      }}
       canInstallPwa={installPrompt !== null}
       onInstallPwa={handleInstallPwa}
     />

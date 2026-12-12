@@ -5,7 +5,6 @@ import {
   CloudOff,
   Download,
   Edit3,
-  LogOut,
   Moon,
   Plus,
   RefreshCw,
@@ -31,7 +30,6 @@ export const TripsHomeView: React.FC<{
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   onOpenTrip: (tripId: string) => void;
-  onLogout: () => void;
   canInstallPwa: boolean;
   onInstallPwa: () => void;
 }> = ({
@@ -40,7 +38,6 @@ export const TripsHomeView: React.FC<{
   theme,
   onToggleTheme,
   onOpenTrip,
-  onLogout,
   canInstallPwa,
   onInstallPwa,
 }) => {
@@ -221,9 +218,6 @@ export const TripsHomeView: React.FC<{
           </button>
           <button className="icon-btn" onClick={() => setShowSettings(true)} title="Settings">
             <Settings size={18} />
-          </button>
-          <button className="icon-btn" onClick={onLogout} title="Logout">
-            <LogOut size={18} />
           </button>
         </div>
       </header>

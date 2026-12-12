@@ -80,51 +80,62 @@ export async function syncWithSupabase(isOnline: boolean): Promise<SupabaseSyncR
   let pushed = 0;
   let failed = 0;
 
-  // 1. Push pending local mutations to Supabase
-  for (const item of pending) {
-    if (item.retryCount >= 5) {
-      failed++;
-      continue;
-    }
+  // 1. Batch-push all pending local mutations in a single fast request
+  const eligible = pending.filter((item) => item.retryCount < 5);
+  failed += pending.length - eligible.length;
 
-    await idb.put('sync_queue', { ...item, status: 'syncing', updatedAt: Date.now() });
+  if (eligible.length > 0) {
     try {
-      const payload = item.payload as Record<string, unknown>;
-      const updatedAt =
-        typeof payload.updatedAt === 'number' ? payload.updatedAt : Date.now();
-      const isDeleted = Boolean(payload.isDeleted);
-
-      const { error } = await supabase.from('trip_records').upsert(
-        {
+      const rows = eligible.map((item) => {
+        const payload = item.payload as Record<string, unknown>;
+        const updatedAt =
+          typeof payload.updatedAt === 'number' ? payload.updatedAt : Date.now();
+        return {
           id: item.id,
           trip_id: item.tripId ?? null,
           entity_type: item.entityType,
           entity_id: item.entityId,
           payload,
-          is_deleted: isDeleted,
+          is_deleted: Boolean(payload.isDeleted),
           updated_at: updatedAt,
-        },
-        { onConflict: 'id' }
-      );
+        };
+      });
 
+      const { error } = await supabase
+        .from('trip_records')
+        .upsert(rows, { onConflict: 'id' });
       if (error) throw error;
 
-      await idb.put('sync_queue', {
-        ...item,
-        status: 'synced',
-        lastError: undefined,
-        updatedAt: Date.now(),
-      });
-      pushed++;
+      const now = Date.now();
+      await Promise.all(
+        eligible.map((item) =>
+          idb.put('sync_queue', {
+            ...item,
+            status: 'synced',
+            lastError: undefined,
+            updatedAt: now,
+          })
+        )
+      );
+      pushed = eligible.length;
     } catch (err) {
-      failed++;
-      await idb.put('sync_queue', {
-        ...item,
-        status: 'failed',
-        retryCount: item.retryCount + 1,
-        lastError: err instanceof Error ? err.message : String(err),
-        updatedAt: Date.now(),
-      });
+      failed += eligible.length;
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : (err as { message?: string })?.message || String(err);
+      const now = Date.now();
+      await Promise.all(
+        eligible.map((item) =>
+          idb.put('sync_queue', {
+            ...item,
+            status: 'failed',
+            retryCount: item.retryCount + 1,
+            lastError: errMsg,
+            updatedAt: now,
+          })
+        )
+      );
     }
   }
 

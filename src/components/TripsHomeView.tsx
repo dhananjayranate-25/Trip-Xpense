@@ -100,8 +100,13 @@ export const TripsHomeView: React.FC<{
 
   useEffect(() => {
     void (async () => {
-      await syncPendingQueue(isOnline);
       await loadData();
+      if (isOnline) {
+        const res = await syncPendingQueue(true);
+        if (res.syncedCount > 0) {
+          await loadData();
+        }
+      }
     })();
   }, [isOnline]);
 
@@ -172,10 +177,10 @@ export const TripsHomeView: React.FC<{
         });
       }
       setShowTripModal(false);
-      if (isOnline) {
-        await syncPendingQueue(true);
-      }
       await loadData();
+      if (isOnline) {
+        void syncPendingQueue(true).then(() => loadData());
+      }
     } catch (err) {
       setFormError(err instanceof Error ? err.message : String(err));
     }

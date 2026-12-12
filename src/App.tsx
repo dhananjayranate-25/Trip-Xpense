@@ -51,10 +51,10 @@ export const App: React.FC = () => {
           : 'light';
       setTheme(resolvedTheme);
       document.documentElement.setAttribute('data-theme', resolvedTheme);
-      if (navigator.onLine) {
-        await syncPendingQueue(true);
-      }
       setBooting(false);
+      if (navigator.onLine) {
+        void syncPendingQueue(true);
+      }
     };
     void boot();
 

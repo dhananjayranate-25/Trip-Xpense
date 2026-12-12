@@ -6,6 +6,17 @@ export default defineConfig({
   preview: {
     allowedHosts: true,
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          vendor: ['react', 'react-dom', 'lucide-react', 'idb'],
+          supabase: ['@supabase/supabase-js'],
+          pdf: ['jspdf', 'jspdf-autotable'],
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     VitePWA({

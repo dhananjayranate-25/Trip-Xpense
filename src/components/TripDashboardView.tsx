@@ -146,10 +146,7 @@ export const TripDashboardView: React.FC<{
   const [sAmount, setSAmount] = useState('');
   const [sMethod, setSMethod] = useState<PaymentMethod>('gpay');
 
-  const loadBundle = async () => {
-    if (typeof navigator !== 'undefined' && navigator.onLine) {
-      await syncPendingQueue(true);
-    }
+  const loadBundle = async (withBackgroundSync = true) => {
     const b = await TripRepository.getTripBundle(tripId);
     setTrip(b.trip ?? null);
     setMembers(b.members);
@@ -161,10 +158,28 @@ export const TripDashboardView: React.FC<{
     setSettlements(b.settlements);
     setReceipts(b.receipts);
     setAuditLogs(b.auditLogs);
+
+    if (withBackgroundSync && typeof navigator !== 'undefined' && navigator.onLine) {
+      void syncPendingQueue(true).then(async (res) => {
+        if (res.syncedCount > 0) {
+          const fresh = await TripRepository.getTripBundle(tripId);
+          setTrip(fresh.trip ?? null);
+          setMembers(fresh.members);
+          setAccounts(fresh.accounts);
+          setContributions(fresh.contributions);
+          setTransactions(fresh.transactions);
+          setExpenses(fresh.expenses);
+          setSplits(fresh.splits);
+          setSettlements(fresh.settlements);
+          setReceipts(fresh.receipts);
+          setAuditLogs(fresh.auditLogs);
+        }
+      });
+    }
   };
 
   useEffect(() => {
-    void loadBundle();
+    void loadBundle(true);
   }, [tripId]);
 
   if (!trip) {

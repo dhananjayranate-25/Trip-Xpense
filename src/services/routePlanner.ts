@@ -521,6 +521,41 @@ export async function switchRouteOption(
   };
 }
 
+export function recalculateRouteFuel(
+  plan: RoutePlanSummary,
+  mileageKmPerL: number,
+  petrolPricePerL: number
+): RoutePlanSummary {
+  if (mileageKmPerL <= 0) throw new Error('Mileage must be greater than 0.');
+  if (petrolPricePerL <= 0) throw new Error('Petrol price must be greater than 0.');
+
+  const calcFuel = (km: number) => Math.round((km / mileageKmPerL) * 10) / 10;
+  const calcPaise = (km: number) => Math.round((km / mileageKmPerL) * petrolPricePerL * 100);
+
+  const estimatedFuelLiters = calcFuel(plan.totalDistanceKm);
+  const estimatedPetrolPaise = calcPaise(plan.totalDistanceKm);
+  const origPetrolPaise =
+    plan.originalDistanceKm != null
+      ? calcPaise(plan.originalDistanceKm)
+      : plan.originalPetrolPaise;
+
+  return {
+    ...plan,
+    mileageKmPerL,
+    petrolPricePerL,
+    estimatedFuelLiters,
+    estimatedPetrolPaise,
+    originalPetrolPaise: origPetrolPaise,
+    savedPetrolPaise:
+      origPetrolPaise != null ? Math.max(0, origPetrolPaise - estimatedPetrolPaise) : plan.savedPetrolPaise,
+    alternatives: plan.alternatives?.map((opt) => ({
+      ...opt,
+      estimatedFuelLiters: calcFuel(opt.totalDistanceKm),
+      estimatedPetrolPaise: calcPaise(opt.totalDistanceKm),
+    })),
+  };
+}
+
 export function formatDuration(totalMinutes: number): string {
   const hrs = Math.floor(totalMinutes / 60);
   const mins = totalMinutes % 60;

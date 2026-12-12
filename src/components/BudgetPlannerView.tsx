@@ -8,6 +8,7 @@ import {
   cacheSelectedPlace,
   computeShortestRoute,
   formatDuration,
+  recalculateRouteFuel,
   searchPlaceSuggestions,
   switchRouteOption,
   type PlaceSuggestion,
@@ -114,6 +115,27 @@ export const BudgetPlannerView: React.FC<{
   };
 
   const activePlan = plans.find((p) => p.id === selectedPlanId) ?? null;
+
+  // Keep Route Planner inputs in sync with the active plan's saved route
+  useEffect(() => {
+    const rp = activePlan?.routePlan;
+    setRError(null);
+    setRStopInput('');
+    if (rp) {
+      setRStart(rp.startSpot);
+      setRStops(rp.stops);
+      setRReturn(rp.returnToStart);
+      setRMileage(String(rp.mileageKmPerL));
+      setRPetrolPrice(String(rp.petrolPricePerL));
+    } else {
+      setRStart('');
+      setRStops([]);
+      setRReturn(true);
+      setRMileage('18');
+      setRPetrolPrice('105');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePlan?.id]);
 
   const calcForCount = (plan: BudgetPlan, n: number) => {
     const safeN = Math.max(1, n);
@@ -757,20 +779,41 @@ export const BudgetPlannerView: React.FC<{
                           setRError(null);
                           setRLoading(true);
                           try {
+                            const rp = activePlan.routePlan;
+                            const startToUse = rStart.trim() || rp?.startSpot || '';
                             const stopsToUse = rStopInput.trim()
                               ? [...rStops, rStopInput.trim()]
-                              : rStops;
+                              : rStops.length > 0
+                                ? rStops
+                                : rp?.stops ?? [];
                             if (rStopInput.trim()) {
                               setRStops(stopsToUse);
                               setRStopInput('');
                             }
-                            const summary = await computeShortestRoute({
-                              startSpot: rStart,
-                              stops: stopsToUse,
-                              returnToStart: rReturn,
-                              mileageKmPerL: Number.parseFloat(rMileage) || 18,
-                              petrolPricePerL: Number.parseFloat(rPetrolPrice) || 105,
-                            });
+                            if (!rStart.trim() && startToUse) setRStart(startToUse);
+                            if (rStops.length === 0 && stopsToUse.length > 0) setRStops(stopsToUse);
+
+                            const mileageNum = Number.parseFloat(rMileage) || 18;
+                            const priceNum = Number.parseFloat(rPetrolPrice) || 105;
+
+                            const sameRouteAsSaved =
+                              rp &&
+                              rp.startSpot.trim().toLowerCase() === startToUse.trim().toLowerCase() &&
+                              rp.returnToStart === rReturn &&
+                              rp.stops.length === stopsToUse.length &&
+                              rp.stops.every(
+                                (s, idx) => s.trim().toLowerCase() === stopsToUse[idx].trim().toLowerCase()
+                              );
+
+                            const summary = sameRouteAsSaved
+                              ? recalculateRouteFuel(rp, mileageNum, priceNum)
+                              : await computeShortestRoute({
+                                  startSpot: startToUse,
+                                  stops: stopsToUse,
+                                  returnToStart: rReturn,
+                                  mileageKmPerL: mileageNum,
+                                  petrolPricePerL: priceNum,
+                                });
                             await persistPlan({ ...activePlan, routePlan: summary });
                           } catch (err) {
                             setRError(err instanceof Error ? err.message : String(err));

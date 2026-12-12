@@ -735,8 +735,10 @@ export const TripDashboardView: React.FC<{
               filteredExpenses.map((e) => {
                 const payer =
                   e.paymentSource === 'common_fund'
-                    ? 'Common Fund'
-                    : (memberNameById[e.paidByMemberId ?? ''] ?? 'Member');
+                    ? e.paidByMemberId
+                      ? `Common Fund (by ${memberNameById[e.paidByMemberId] ?? 'Member'})`
+                      : 'Common Fund'
+                    : `Paid by ${memberNameById[e.paidByMemberId ?? ''] ?? 'Member'}`;
                 const expSplits = splits.filter((s) => s.expenseId === e.id);
                 const rec = e.receiptId ? receiptById[e.receiptId] : undefined;
 
@@ -830,15 +832,25 @@ export const TripDashboardView: React.FC<{
                   <strong>{m.fullName}</strong>{' '}
                   <span className="text-muted">({m.role})</span>
                   <div className="text-muted">
-                    Contributed: {formatCurrency(m.totalContributionPaise, cur)} • Share:{' '}
-                    {formatCurrency(m.totalExpenseSharePaise, cur)} •{' '}
+                    Contributed: {formatCurrency(m.totalContributionPaise, cur)} •{' '}
+                    {m.personalPaymentsMadePaise > 0 && (
+                      <>
+                        <span style={{ fontWeight: 700, color: 'var(--royal)' }}>
+                          Paid: {formatCurrency(m.personalPaymentsMadePaise, cur)}
+                        </span>{' '}
+                        •{' '}
+                      </>
+                    )}
+                    Share: {formatCurrency(m.totalExpenseSharePaise, cur)} •{' '}
                     <span
                       style={{
                         fontWeight: 700,
-                        color: m.remainingBudgetPaise >= 0 ? 'var(--teal)' : 'var(--error)',
+                        color: m.netBalancePaise >= 0 ? 'var(--teal)' : 'var(--error)',
                       }}
                     >
-                      Remaining: {formatCurrency(m.remainingBudgetPaise, cur)}
+                      {m.netBalancePaise >= 0
+                        ? `Receive/Left: ${formatCurrency(m.netBalancePaise, cur)}`
+                        : `To Pay: ${formatCurrency(-m.netBalancePaise, cur)}`}
                     </span>
                   </div>
                 </div>
@@ -918,7 +930,28 @@ export const TripDashboardView: React.FC<{
 
         {tab === 'settlements' && (
           <>
-            <h3 style={{ margin: '0 0 8px' }}>Optimized Settlement Suggestions</h3>
+            <h3 style={{ margin: '0 0 8px' }}>Who Paid & Net Balances</h3>
+            {memberSummaries.map((m) => (
+              <div key={m.memberId} className="card row-between" style={{ padding: '10px 14px' }}>
+                <div>
+                  <strong>{m.fullName}</strong>
+                  <div className="text-muted">
+                    Contributed: {formatCurrency(m.totalContributionPaise, cur)} • Paid:{' '}
+                    {formatCurrency(m.personalPaymentsMadePaise, cur)} • Share:{' '}
+                    {formatCurrency(m.totalExpenseSharePaise, cur)}
+                  </div>
+                </div>
+                <strong className={m.netBalancePaise >= 0 ? 'text-success' : 'text-error'}>
+                  {m.netBalancePaise > 0
+                    ? `Receive ${formatCurrency(m.netBalancePaise, cur)}`
+                    : m.netBalancePaise < 0
+                      ? `Pay ${formatCurrency(-m.netBalancePaise, cur)}`
+                      : 'Settled'}
+                </strong>
+              </div>
+            ))}
+
+            <h3 style={{ margin: '16px 0 8px' }}>Optimized Settlement Suggestions</h3>
             {suggestions.length === 0 ? (
               <div className="card text-muted">All member balances are settled!</div>
             ) : (

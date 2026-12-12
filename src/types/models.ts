@@ -208,5 +208,6 @@ export interface AppSettings {
   id: 'app_settings';
   theme: 'light' | 'dark' | 'system';
   defaultCurrency: string;
+  isAdminUnlocked?: boolean;
   updatedAt: number;
 }

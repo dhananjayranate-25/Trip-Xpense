@@ -5,12 +5,15 @@ import {
   CloudOff,
   Download,
   Edit3,
+  Lock,
+  LogOut,
   Moon,
   Plus,
   RefreshCw,
   Settings,
   Sun,
   Trash2,
+  Unlock,
   Upload,
 } from 'lucide-react';
 import { TripRepository } from '../data/tripRepository';
@@ -30,6 +33,8 @@ export const TripsHomeView: React.FC<{
   isOnline: boolean;
   theme: 'light' | 'dark';
   isReadOnly?: boolean;
+  onAdminLogin: (id: string, pass: string) => Promise<boolean>;
+  onAdminLogout: () => Promise<void>;
   onToggleTheme: () => void;
   onOpenTrip: (trip: Trip) => void;
   canInstallPwa: boolean;
@@ -38,7 +43,9 @@ export const TripsHomeView: React.FC<{
   user,
   isOnline,
   theme,
-  isReadOnly = false,
+  isReadOnly = true,
+  onAdminLogin,
+  onAdminLogout,
   onToggleTheme,
   onOpenTrip,
   canInstallPwa,
@@ -56,6 +63,10 @@ export const TripsHomeView: React.FC<{
   const [showTripModal, setShowTripModal] = useState(false);
   const [editingTrip, setEditingTrip] = useState<Trip | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [showAdminModal, setShowAdminModal] = useState(false);
+  const [adminId, setAdminId] = useState('');
+  const [adminPass, setAdminPass] = useState('');
+  const [adminError, setAdminError] = useState<string | null>(null);
 
   // Form states
   const [name, setName] = useState('');
@@ -233,18 +244,56 @@ export const TripsHomeView: React.FC<{
           <button className="icon-btn" onClick={() => setShowSettings(true)} title="Settings">
             <Settings size={18} />
           </button>
+          {isReadOnly ? (
+            <button
+              className="icon-btn"
+              onClick={() => {
+                setAdminId('');
+                setAdminPass('');
+                setAdminError(null);
+                setShowAdminModal(true);
+              }}
+              title="Admin Login"
+            >
+              <Lock size={18} />
+            </button>
+          ) : (
+            <button
+              className="icon-btn"
+              onClick={onAdminLogout}
+              title="Admin Logout (Lock to View-Only)"
+            >
+              <LogOut size={18} />
+            </button>
+          )}
         </div>
       </header>
 
       <div className={`status-banner ${isOnline ? 'online' : 'offline'}`}>
         <span>
+          {isReadOnly ? 'View-Only Mode' : 'Admin Mode'} •{' '}
           {isOnline
-            ? `Online • ${pendingSync} pending sync`
-            : `Offline Mode (IndexedDB Active) • ${pendingSync} queued`}
+            ? `Online (${pendingSync} pending)`
+            : `Offline (${pendingSync} queued)`}
         </span>
-        <button className="btn btn-sm btn-outline" onClick={handleSync}>
-          <RefreshCw size={12} /> Sync
-        </button>
+        <div style={{ display: 'flex', gap: 6 }}>
+          {isReadOnly && (
+            <button
+              className="btn btn-sm btn-primary"
+              onClick={() => {
+                setAdminId('');
+                setAdminPass('');
+                setAdminError(null);
+                setShowAdminModal(true);
+              }}
+            >
+              <Unlock size={12} /> Admin
+            </button>
+          )}
+          <button className="btn btn-sm btn-outline" onClick={handleSync}>
+            <RefreshCw size={12} /> Sync
+          </button>
+        </div>
       </div>
 
       {syncMessage && (
@@ -545,6 +594,60 @@ export const TripsHomeView: React.FC<{
             >
               Close
             </button>
+          </div>
+        </div>
+      )}
+
+      {showAdminModal && (
+        <div className="modal-backdrop" onClick={() => setShowAdminModal(false)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0 }}>Admin Login</h3>
+            <p className="text-muted">
+              Enter Admin ID & Password to create, edit, or delete trips and expenses.
+            </p>
+            {adminError && <p className="text-error">{adminError}</p>}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setAdminError(null);
+                const ok = await onAdminLogin(adminId, adminPass);
+                if (ok) {
+                  setShowAdminModal(false);
+                } else {
+                  setAdminError('Invalid Admin ID or Password.');
+                }
+              }}
+            >
+              <label className="label">Admin ID</label>
+              <input
+                className="field"
+                value={adminId}
+                onChange={(e) => setAdminId(e.target.value)}
+                placeholder="Enter Admin ID"
+                required
+              />
+              <label className="label">Password</label>
+              <input
+                className="field"
+                type="password"
+                value={adminPass}
+                onChange={(e) => setAdminPass(e.target.value)}
+                placeholder="Enter Password"
+                required
+              />
+              <div className="row-between">
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => setShowAdminModal(false)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary">
+                  <Unlock size={16} /> Unlock Admin
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

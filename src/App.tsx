@@ -15,7 +15,8 @@ export const App: React.FC = () => {
   const [user, setUser] = useState<AppUser | null>(null);
   const [booting, setBooting] = useState(true);
   const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null);
-  const [isReadOnly, setIsReadOnly] = useState<boolean>(() => {
+  const [isAdminUnlocked, setIsAdminUnlocked] = useState<boolean>(false);
+  const [forceViewLink, setForceViewLink] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('mode') === 'view';
   });
@@ -58,9 +59,9 @@ export const App: React.FC = () => {
 
       const urlParams = new URLSearchParams(window.location.search);
       const deepLinkTripId = urlParams.get('trip');
-      if (urlParams.get('mode') === 'view') {
-        setIsReadOnly(true);
-      }
+      const linkViewOnly = urlParams.get('mode') === 'view';
+      setForceViewLink(linkViewOnly);
+      setIsAdminUnlocked(linkViewOnly ? false : Boolean(settings.isAdminUnlocked));
 
       setBooting(false);
       if (navigator.onLine) {
@@ -118,6 +119,25 @@ export const App: React.FC = () => {
     );
   }
 
+  const isReadOnly = forceViewLink || !isAdminUnlocked;
+
+  const handleAdminUnlock = async (id: string, pass: string): Promise<boolean> => {
+    const expectedId = (import.meta.env.VITE_ADMIN_ID as string | undefined) || 'dhanu';
+    const expectedPass = (import.meta.env.VITE_ADMIN_PASSWORD as string | undefined) || 'Trip@123';
+    if (id.trim() === expectedId && pass === expectedPass) {
+      setIsAdminUnlocked(true);
+      setForceViewLink(false);
+      await TripRepository.saveSettings({ isAdminUnlocked: true });
+      return true;
+    }
+    return false;
+  };
+
+  const handleAdminLogout = async () => {
+    setIsAdminUnlocked(false);
+    await TripRepository.saveSettings({ isAdminUnlocked: false });
+  };
+
   if (selectedTrip) {
     return (
       <TripDashboardView
@@ -136,6 +156,8 @@ export const App: React.FC = () => {
       isOnline={isOnline}
       theme={theme}
       isReadOnly={isReadOnly}
+      onAdminLogin={handleAdminUnlock}
+      onAdminLogout={handleAdminLogout}
       onToggleTheme={toggleTheme}
       onOpenTrip={(trip) => setSelectedTrip(trip)}
       canInstallPwa={installPrompt !== null}

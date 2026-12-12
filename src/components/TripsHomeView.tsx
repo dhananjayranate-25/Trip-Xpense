@@ -28,6 +28,7 @@ export const TripsHomeView: React.FC<{
   user: AppUser;
   isOnline: boolean;
   theme: 'light' | 'dark';
+  isReadOnly?: boolean;
   onToggleTheme: () => void;
   onOpenTrip: (trip: Trip) => void;
   canInstallPwa: boolean;
@@ -36,6 +37,7 @@ export const TripsHomeView: React.FC<{
   user,
   isOnline,
   theme,
+  isReadOnly = false,
   onToggleTheme,
   onOpenTrip,
   canInstallPwa,
@@ -352,46 +354,50 @@ export const TripsHomeView: React.FC<{
                   </div>
                 </div>
 
-                <div
-                  style={{ display: 'flex', gap: 8, marginTop: 10 }}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <button className="btn btn-sm btn-outline" onClick={() => openEditModal(t)}>
-                    <Edit3 size={13} /> Edit
-                  </button>
-                  <button
-                    className="btn btn-sm btn-outline"
-                    onClick={async () => {
-                      await TripRepository.updateTrip(
-                        t.id,
-                        { isArchived: !t.isArchived },
-                        user.id
-                      );
-                      await loadData();
-                    }}
+                {!isReadOnly && (
+                  <div
+                    style={{ display: 'flex', gap: 8, marginTop: 10 }}
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    <Archive size={13} /> {t.isArchived ? 'Unarchive' : 'Archive'}
-                  </button>
-                  <button
-                    className="btn btn-sm btn-danger"
-                    onClick={async () => {
-                      await TripRepository.softDeleteTrip(t.id, user.id);
-                      setDeletedTripUndo(t);
-                      await loadData();
-                    }}
-                  >
-                    <Trash2 size={13} /> Delete
-                  </button>
-                </div>
+                    <button className="btn btn-sm btn-outline" onClick={() => openEditModal(t)}>
+                      <Edit3 size={13} /> Edit
+                    </button>
+                    <button
+                      className="btn btn-sm btn-outline"
+                      onClick={async () => {
+                        await TripRepository.updateTrip(
+                          t.id,
+                          { isArchived: !t.isArchived },
+                          user.id
+                        );
+                        await loadData();
+                      }}
+                    >
+                      <Archive size={13} /> {t.isArchived ? 'Unarchive' : 'Archive'}
+                    </button>
+                    <button
+                      className="btn btn-sm btn-danger"
+                      onClick={async () => {
+                        await TripRepository.softDeleteTrip(t.id, user.id);
+                        setDeletedTripUndo(t);
+                        await loadData();
+                      }}
+                    >
+                      <Trash2 size={13} /> Delete
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })
         )}
       </main>
 
-      <button className="fab" onClick={openCreateModal}>
-        <Plus size={18} /> New Trip
-      </button>
+      {!isReadOnly && (
+        <button className="fab" onClick={openCreateModal}>
+          <Plus size={18} /> New Trip
+        </button>
+      )}
 
       {showTripModal && (
         <div className="modal-backdrop" onClick={() => setShowTripModal(false)}>

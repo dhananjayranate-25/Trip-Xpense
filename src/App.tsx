@@ -15,6 +15,10 @@ export const App: React.FC = () => {
   const [user, setUser] = useState<AppUser | null>(null);
   const [booting, setBooting] = useState(true);
   const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null);
+  const [isReadOnly, setIsReadOnly] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('mode') === 'view';
+  });
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -51,9 +55,23 @@ export const App: React.FC = () => {
           : 'light';
       setTheme(resolvedTheme);
       document.documentElement.setAttribute('data-theme', resolvedTheme);
+
+      const urlParams = new URLSearchParams(window.location.search);
+      const deepLinkTripId = urlParams.get('trip');
+      if (urlParams.get('mode') === 'view') {
+        setIsReadOnly(true);
+      }
+
       setBooting(false);
       if (navigator.onLine) {
-        void syncPendingQueue(true);
+        const res = await syncPendingQueue(true);
+        if (deepLinkTripId && res.syncedCount >= 0) {
+          const t = await db.get('trips', deepLinkTripId);
+          if (t && !t.isDeleted) setSelectedTrip(t);
+        }
+      } else if (deepLinkTripId) {
+        const t = await db.get('trips', deepLinkTripId);
+        if (t && !t.isDeleted) setSelectedTrip(t);
       }
     };
     void boot();
@@ -106,6 +124,7 @@ export const App: React.FC = () => {
         tripId={selectedTrip.id}
         initialTrip={selectedTrip}
         userId={user.id}
+        isReadOnly={isReadOnly}
         onBack={() => setSelectedTrip(null)}
       />
     );
@@ -116,6 +135,7 @@ export const App: React.FC = () => {
       user={user}
       isOnline={isOnline}
       theme={theme}
+      isReadOnly={isReadOnly}
       onToggleTheme={toggleTheme}
       onOpenTrip={(trip) => setSelectedTrip(trip)}
       canInstallPwa={installPrompt !== null}

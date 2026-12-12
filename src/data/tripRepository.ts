@@ -6,6 +6,7 @@ import type {
   AccountTransaction,
   AppSettings,
   AppUser,
+  AuditLog,
   Contribution,
   Expense,
   ExpenseCategory,
@@ -55,7 +56,7 @@ async function logAudit(
   summary: string
 ): Promise<void> {
   const db = await getDb();
-  await db.put('audit_logs', {
+  const entry: AuditLog = {
     id: uuidv4(),
     tripId,
     entityType,
@@ -64,7 +65,9 @@ async function logAudit(
     actorUserId,
     summary,
     createdAt: nowMs(),
-  });
+  };
+  await db.put('audit_logs', entry);
+  await enqueueSync('audit_logs', entry.id, 'upsert', { ...entry, updatedAt: entry.createdAt }, tripId);
 }
 
 export const TripRepository = {

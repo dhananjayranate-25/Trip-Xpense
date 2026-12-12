@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   ChevronRight,
+  Eye,
   FileDown,
   Handshake,
   Plus,
@@ -79,8 +80,9 @@ export const TripDashboardView: React.FC<{
   tripId: string;
   initialTrip?: Trip;
   userId: string;
+  isReadOnly?: boolean;
   onBack: () => void;
-}> = ({ tripId, initialTrip, userId, onBack }) => {
+}> = ({ tripId, initialTrip, userId, isReadOnly = false, onBack }) => {
   const [tab, setTab] = useState<'overview' | 'expenses' | 'funds' | 'settlements' | 'analytics'>('overview');
   const [trip, setTrip] = useState<Trip | null>(initialTrip ?? null);
   const [members, setMembers] = useState<TripMember[]>([]);
@@ -236,6 +238,7 @@ export const TripDashboardView: React.FC<{
   const usedCategories = Array.from(
     new Set([...CATEGORIES, ...expenses.map((e) => e.category.toLowerCase())])
   );
+  const canEdit = !isReadOnly && !trip.isLocked;
   const cur = trip.currency;
   const budgetRatio =
     trip.budgetPaise && trip.budgetPaise > 0
@@ -365,31 +368,58 @@ export const TripDashboardView: React.FC<{
           </div>
         </div>
         <div className="top-actions">
-          <select
-            aria-label="Trip Status"
-            value={trip.status}
-            onChange={async (e) => {
-              await TripRepository.updateTrip(
-                trip.id,
-                { status: e.target.value as TripStatus },
-                userId
-              );
-              await loadBundle();
-            }}
-            style={{
-              background: 'rgba(255,255,255,0.14)',
-              color: '#fff',
-              border: 'none',
-              borderRadius: 8,
-              padding: '6px 8px',
-              fontSize: 12,
-            }}
-          >
-            <option value="upcoming" style={{ color: '#000' }}>Upcoming</option>
-            <option value="ongoing" style={{ color: '#000' }}>Ongoing</option>
-            <option value="completed" style={{ color: '#000' }}>Completed</option>
-            <option value="settled" style={{ color: '#000' }}>Settled</option>
-          </select>
+          {!isReadOnly && (
+            <select
+              aria-label="Trip Status"
+              value={trip.status}
+              onChange={async (e) => {
+                await TripRepository.updateTrip(
+                  trip.id,
+                  { status: e.target.value as TripStatus },
+                  userId
+                );
+                await loadBundle();
+              }}
+              style={{
+                background: 'rgba(255,255,255,0.14)',
+                color: '#fff',
+                border: 'none',
+                borderRadius: 8,
+                padding: '6px 8px',
+                fontSize: 12,
+              }}
+            >
+              <option value="upcoming" style={{ color: '#000' }}>Upcoming</option>
+              <option value="ongoing" style={{ color: '#000' }}>Ongoing</option>
+              <option value="completed" style={{ color: '#000' }}>Completed</option>
+              <option value="settled" style={{ color: '#000' }}>Settled</option>
+            </select>
+          )}
+          {!isReadOnly && (
+            <button
+              className="icon-btn"
+              title="Share Read-Only Link with Friends"
+              onClick={async () => {
+                const url = `${window.location.origin}/?trip=${trip.id}&mode=view`;
+                if (navigator.share) {
+                  try {
+                    await navigator.share({
+                      title: `${trip.name} — View Only`,
+                      text: `View ${trip.name} expenses & settlement (Read-Only):`,
+                      url,
+                    });
+                    return;
+                  } catch {
+                    // fallback to clipboard
+                  }
+                }
+                await navigator.clipboard?.writeText(url);
+                window.alert(`Read-Only Link Copied!\n\n${url}`);
+              }}
+            >
+              <Eye size={18} />
+            </button>
+          )}
           <button
             className="icon-btn"
             title="Download Trip PDF"
@@ -448,6 +478,12 @@ export const TripDashboardView: React.FC<{
           </button>
         ))}
       </nav>
+
+      {isReadOnly && (
+        <div className="status-banner online">
+          <span>Read-Only View (Friends Mode) • Only Admin can edit</span>
+        </div>
+      )}
 
       {deletedExpenseUndo && (
         <div className="card" style={{ margin: '10px 16px 0', padding: '10px 14px', fontSize: 13 }}>
@@ -559,49 +595,53 @@ export const TripDashboardView: React.FC<{
               </div>
             )}
 
-            <h3 style={{ margin: '14px 0 8px' }}>Quick Actions</h3>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button
-                className="btn btn-outline btn-sm"
-                onClick={() => {
-                  setMName('');
-                  setMPhone('');
-                  setMRole('member');
-                  setMInitAmt('0');
-                  setMInitMethod('cash');
-                  setModalError(null);
-                  setModal('add_member');
-                }}
-              >
-                <UserPlus size={15} /> Add Member
-              </button>
-              <button
-                className="btn btn-outline btn-sm"
-                onClick={() => {
-                  if (activeMembers.length === 0) return;
-                  setCMemberId(activeMembers[0].id);
-                  setCAmount('');
-                  setCMethod('gpay');
-                  setCDesc('Extra Contribution');
-                  setModalError(null);
-                  setModal('add_contrib');
-                }}
-              >
-                <Plus size={15} /> Add Contribution
-              </button>
-              <button
-                className="btn btn-outline btn-sm"
-                onClick={() => {
-                  setTCashToOnline(true);
-                  setTAmount('');
-                  setTDesc('');
-                  setModalError(null);
-                  setModal('transfer');
-                }}
-              >
-                <ArrowLeftRight size={15} /> Cash ↔ Online
-              </button>
-            </div>
+            {canEdit && (
+              <>
+                <h3 style={{ margin: '14px 0 8px' }}>Quick Actions</h3>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    className="btn btn-outline btn-sm"
+                    onClick={() => {
+                      setMName('');
+                      setMPhone('');
+                      setMRole('member');
+                      setMInitAmt('0');
+                      setMInitMethod('cash');
+                      setModalError(null);
+                      setModal('add_member');
+                    }}
+                  >
+                    <UserPlus size={15} /> Add Member
+                  </button>
+                  <button
+                    className="btn btn-outline btn-sm"
+                    onClick={() => {
+                      if (activeMembers.length === 0) return;
+                      setCMemberId(activeMembers[0].id);
+                      setCAmount('');
+                      setCMethod('gpay');
+                      setCDesc('Extra Contribution');
+                      setModalError(null);
+                      setModal('add_contrib');
+                    }}
+                  >
+                    <Plus size={15} /> Add Contribution
+                  </button>
+                  <button
+                    className="btn btn-outline btn-sm"
+                    onClick={() => {
+                      setTCashToOnline(true);
+                      setTAmount('');
+                      setTDesc('');
+                      setModalError(null);
+                      setModal('transfer');
+                    }}
+                  >
+                    <ArrowLeftRight size={15} /> Cash ↔ Online
+                  </button>
+                </div>
+              </>
+            )}
           </>
         )}
 
@@ -684,7 +724,7 @@ export const TripDashboardView: React.FC<{
                               <Receipt size={13} />
                             </button>
                           )}
-                          {!trip.isLocked && (
+                          {canEdit && (
                             <button
                               className="btn btn-sm btn-danger"
                               onClick={async () => {
@@ -710,20 +750,22 @@ export const TripDashboardView: React.FC<{
           <>
             <div className="row-between" style={{ marginBottom: 8 }}>
               <h3 style={{ margin: 0 }}>Trip Members</h3>
-              <button
-                className="btn btn-sm btn-primary"
-                onClick={() => {
-                  setMName('');
-                  setMPhone('');
-                  setMRole('member');
-                  setMInitAmt('0');
-                  setMInitMethod('cash');
-                  setModalError(null);
-                  setModal('add_member');
-                }}
-              >
-                <UserPlus size={14} /> Add Member
-              </button>
+              {canEdit && (
+                <button
+                  className="btn btn-sm btn-primary"
+                  onClick={() => {
+                    setMName('');
+                    setMPhone('');
+                    setMRole('member');
+                    setMInitAmt('0');
+                    setMInitMethod('cash');
+                    setModalError(null);
+                    setModal('add_member');
+                  }}
+                >
+                  <UserPlus size={14} /> Add Member
+                </button>
+              )}
             </div>
             {memberSummaries.map((m) => (
               <div
@@ -752,7 +794,7 @@ export const TripDashboardView: React.FC<{
                   style={{ display: 'flex', alignItems: 'center', gap: 6 }}
                   onClick={(e) => e.stopPropagation()}
                 >
-                  {m.isActive && !trip.isLocked && (
+                  {m.isActive && canEdit && (
                     <button
                       className="btn btn-sm btn-danger"
                       title="Remove Member (Preserves History)"
@@ -771,18 +813,20 @@ export const TripDashboardView: React.FC<{
 
             <div className="row-between" style={{ margin: '16px 0 8px' }}>
               <h3 style={{ margin: 0 }}>Account Transaction Ledger</h3>
-              <button
-                className="btn btn-sm btn-outline"
-                onClick={() => {
-                  setTCashToOnline(true);
-                  setTAmount('');
-                  setTDesc('');
-                  setModalError(null);
-                  setModal('transfer');
-                }}
-              >
-                <ArrowLeftRight size={14} /> Transfer
-              </button>
+              {canEdit && (
+                <button
+                  className="btn btn-sm btn-outline"
+                  onClick={() => {
+                    setTCashToOnline(true);
+                    setTAmount('');
+                    setTDesc('');
+                    setModalError(null);
+                    setModal('transfer');
+                  }}
+                >
+                  <ArrowLeftRight size={14} /> Transfer
+                </button>
+              )}
             </div>
             {transactions.length === 0 ? (
               <div className="card text-muted">No ledger transactions yet.</div>
@@ -819,19 +863,21 @@ export const TripDashboardView: React.FC<{
                       Suggested: {formatCurrency(s.amountPaise, cur)}
                     </div>
                   </div>
-                  <button
-                    className="btn btn-sm btn-teal"
-                    onClick={() => {
-                      setSFromId(s.fromMemberId);
-                      setSToId(s.toMemberId);
-                      setSAmount(toEditableAmount(s.amountPaise));
-                      setSMethod('gpay');
-                      setModalError(null);
-                      setModal('settle');
-                    }}
-                  >
-                    <Handshake size={14} /> Settle
-                  </button>
+                  {canEdit && (
+                    <button
+                      className="btn btn-sm btn-teal"
+                      onClick={() => {
+                        setSFromId(s.fromMemberId);
+                        setSToId(s.toMemberId);
+                        setSAmount(toEditableAmount(s.amountPaise));
+                        setSMethod('gpay');
+                        setModalError(null);
+                        setModal('settle');
+                      }}
+                    >
+                      <Handshake size={14} /> Settle
+                    </button>
+                  )}
                 </div>
               ))
             )}
@@ -892,18 +938,32 @@ export const TripDashboardView: React.FC<{
               </div>
             </div>
 
-            <h3 style={{ margin: '14px 0 8px' }}>Audit History</h3>
-            {auditLogs.slice(0, 20).map((log) => (
-              <div key={log.id} className="card" style={{ padding: '10px 14px' }}>
-                <div style={{ fontSize: 13, fontWeight: 600 }}>{log.summary}</div>
-                <div className="text-muted">{new Date(log.createdAt).toLocaleString()}</div>
-              </div>
-            ))}
+            <h3 style={{ margin: '14px 0 8px' }}>Audit History ({auditLogs.length})</h3>
+            {auditLogs.length === 0 ? (
+              <div className="card text-muted">No audit history recorded yet.</div>
+            ) : (
+              auditLogs.slice(0, 50).map((log) => (
+                <div key={log.id} className="card" style={{ padding: '10px 14px' }}>
+                  <div className="row-between" style={{ marginBottom: 4 }}>
+                    <span
+                      className="chip active"
+                      style={{ fontSize: 10, padding: '2px 8px', textTransform: 'uppercase' }}
+                    >
+                      {log.entityType} • {log.action.replace('_', ' ')}
+                    </span>
+                    <span className="text-muted">
+                      {new Date(log.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 13, fontWeight: 600 }}>{log.summary}</div>
+                </div>
+              ))
+            )}
           </>
         )}
       </main>
 
-      {!trip.isLocked && (
+      {canEdit && (
         <button className="fab" onClick={openExpenseModal}>
           <Plus size={18} /> Add Expense
         </button>

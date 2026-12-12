@@ -28,6 +28,12 @@ export interface AppUser {
   updatedAt: number;
 }
 
+export interface PlannedBudgetItem {
+  id: string;
+  title: string;
+  amountPaise: number;
+}
+
 export interface Trip {
   id: string;
   name: string;
@@ -38,6 +44,7 @@ export interface Trip {
   currency: string;
   status: TripStatus;
   budgetPaise?: number;
+  plannedBudgetItems?: PlannedBudgetItem[];
   isArchived: boolean;
   isLocked: boolean;
   isDeleted: boolean;

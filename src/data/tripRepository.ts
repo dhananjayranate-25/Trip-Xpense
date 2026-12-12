@@ -267,7 +267,20 @@ export const TripRepository = {
   async updateTrip(
     tripId: string,
     patch: Partial<
-      Pick<Trip, 'name' | 'destination' | 'startDate' | 'endDate' | 'description' | 'currency' | 'budgetPaise' | 'status' | 'isArchived' | 'isLocked'>
+      Pick<
+        Trip,
+        | 'name'
+        | 'destination'
+        | 'startDate'
+        | 'endDate'
+        | 'description'
+        | 'currency'
+        | 'budgetPaise'
+        | 'plannedBudgetItems'
+        | 'status'
+        | 'isArchived'
+        | 'isLocked'
+      >
     >,
     actorUserId: string
   ): Promise<void> {

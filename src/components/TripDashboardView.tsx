@@ -84,9 +84,17 @@ export const TripDashboardView: React.FC<{
   isReadOnly?: boolean;
   onBack: () => void;
 }> = ({ tripId, initialTrip, userId, isReadOnly = false, onBack }) => {
-  const [tab, setTab] = useState<'overview' | 'expenses' | 'funds' | 'settlements' | 'analytics'>(() => {
+  const [tab, setTab] = useState<'overview' | 'expenses' | 'funds' | 'settlements' | 'analytics' | 'planner'>(() => {
     const t = new URLSearchParams(window.location.search).get('tab');
-    if (t === 'expenses' || t === 'funds' || t === 'settlements' || t === 'analytics') return t;
+    if (
+      t === 'expenses' ||
+      t === 'funds' ||
+      t === 'settlements' ||
+      t === 'analytics' ||
+      t === 'planner'
+    ) {
+      return t;
+    }
     return 'overview';
   });
   const [trip, setTrip] = useState<Trip | null>(initialTrip ?? null);
@@ -164,6 +172,11 @@ export const TripDashboardView: React.FC<{
     dataBlob: Blob;
     dataUrl: string;
   } | null>(null);
+
+  // Budget Planner state
+  const [pTitle, setPTitle] = useState('');
+  const [pAmount, setPAmount] = useState('');
+  const [pPeople, setPPeople] = useState('');
 
   // Settle state
   const [sFromId, setSFromId] = useState('');
@@ -529,6 +542,7 @@ export const TripDashboardView: React.FC<{
             ['funds', 'Funds & Members'],
             ['settlements', 'Settlements'],
             ['analytics', 'Analytics'],
+            ['planner', 'Budget Planner'],
           ] as const
         ).map(([key, label]) => (
           <button
@@ -1377,6 +1391,191 @@ export const TripDashboardView: React.FC<{
                     <div style={{ fontSize: 13, fontWeight: 600 }}>
                       {log.summary.replace(/(\d+)\s*paise/g, (_, p) =>
                         formatCurrency(Number(p), cur)
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </>
+          );
+        })()}
+
+        {tab === 'planner' && (() => {
+          const items = trip.plannedBudgetItems ?? [];
+          const totalEstPaise = items.reduce((s, it) => s + it.amountPaise, 0);
+          const peopleCount = Math.max(
+            1,
+            Number.parseInt(pPeople, 10) || activeMembers.length || 1
+          );
+          const perHeadPaise = Math.round(totalEstPaise / peopleCount);
+          const presets = [
+            'Petrol',
+            'Toll',
+            'Hotel Stay',
+            'Lunch',
+            'Dinner',
+            'Police Fine',
+            'Water Bottle',
+            'Snacks',
+          ];
+
+          const saveItems = async (nextItems: typeof items) => {
+            await TripRepository.updateTrip(
+              trip.id,
+              { plannedBudgetItems: nextItems },
+              userId
+            );
+            await loadBundle();
+          };
+
+          return (
+            <>
+              <div className="hero-card">
+                <div className="row-between">
+                  <span style={{ fontSize: 13, color: '#CBD5E1' }}>
+                    Estimated Trip Budget (Calculator Only)
+                  </span>
+                </div>
+                <div className="hero-amount">{formatCurrency(totalEstPaise, cur)}</div>
+                <div className="grid-2">
+                  <div className="hero-pill">
+                    <div className="hero-pill-label">People Count</div>
+                    <div className="hero-pill-value">{peopleCount}</div>
+                  </div>
+                  <div className="hero-pill">
+                    <div className="hero-pill-label">Estimated Per Head</div>
+                    <div className="hero-pill-value">{formatCurrency(perHeadPaise, cur)}</div>
+                  </div>
+                </div>
+              </div>
+
+              {canEdit && (
+                <div className="card">
+                  <p className="text-muted" style={{ marginTop: 0 }}>
+                    Pre-trip planning calculator — does not affect actual Cash/Online balances or
+                    Settlements.
+                  </p>
+
+                  <div className="chip-row">
+                    {presets.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        className={`chip ${pTitle === preset ? 'active' : ''}`}
+                        onClick={() => setPTitle(preset)}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!pTitle.trim() || !pAmount.trim()) return;
+                      try {
+                        const amt = parseToPaise(pAmount);
+                        if (amt <= 0) return;
+                        const next = [
+                          ...items,
+                          {
+                            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                            title: pTitle.trim(),
+                            amountPaise: amt,
+                          },
+                        ];
+                        setPTitle('');
+                        setPAmount('');
+                        await saveItems(next);
+                      } catch (err) {
+                        window.alert(err instanceof Error ? err.message : String(err));
+                      }
+                    }}
+                  >
+                    <div className="grid-2">
+                      <div>
+                        <label className="label">Item / Expense Name</label>
+                        <input
+                          className="field"
+                          value={pTitle}
+                          onChange={(e) => setPTitle(e.target.value)}
+                          placeholder="e.g. Petrol, Toll, Snacks..."
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="label">Estimated Amount</label>
+                        <input
+                          className="field"
+                          type="number"
+                          step="0.01"
+                          value={pAmount}
+                          onChange={(e) => setPAmount(e.target.value)}
+                          placeholder="e.g. 1500"
+                          required
+                        />
+                      </div>
+                    </div>
+                    <div className="row-between">
+                      <div style={{ width: 130 }}>
+                        <input
+                          className="field"
+                          type="number"
+                          min={1}
+                          value={pPeople}
+                          onChange={(e) => setPPeople(e.target.value)}
+                          placeholder={`People (${activeMembers.length || 1})`}
+                          style={{ marginBottom: 0 }}
+                        />
+                      </div>
+                      <button type="submit" className="btn btn-teal">
+                        <Plus size={16} /> Add Estimate
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
+
+              <div className="row-between" style={{ marginBottom: 8 }}>
+                <h3 style={{ margin: 0 }}>Planned Items ({items.length})</h3>
+                {items.length > 0 && canEdit && (
+                  <button
+                    className="btn btn-sm btn-primary"
+                    onClick={async () => {
+                      await TripRepository.updateTrip(
+                        trip.id,
+                        { budgetPaise: totalEstPaise },
+                        userId
+                      );
+                      await loadBundle();
+                      window.alert(
+                        `Trip target budget set to ${formatCurrency(totalEstPaise, cur)}`
+                      );
+                    }}
+                  >
+                    Set as Target Budget
+                  </button>
+                )}
+              </div>
+
+              {items.length === 0 ? (
+                <div className="card text-muted">
+                  Tap a preset above (Petrol, Toll, Hotel Stay, Lunch, Dinner, Police Fine, Water
+                  Bottle, Snacks) or type any custom item to estimate your trip cost.
+                </div>
+              ) : (
+                items.map((it) => (
+                  <div key={it.id} className="card row-between">
+                    <strong>{it.title}</strong>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <strong>{formatCurrency(it.amountPaise, cur)}</strong>
+                      {canEdit && (
+                        <button
+                          className="btn btn-sm btn-danger"
+                          onClick={() => saveItems(items.filter((x) => x.id !== it.id))}
+                        >
+                          <Trash2 size={13} />
+                        </button>
                       )}
                     </div>
                   </div>

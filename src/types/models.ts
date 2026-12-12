@@ -32,6 +32,7 @@ export interface PlannedBudgetItem {
   id: string;
   title: string;
   amountPaise: number;
+  isPerPerson?: boolean;
 }
 
 export interface Trip {

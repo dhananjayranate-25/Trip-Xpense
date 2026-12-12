@@ -177,6 +177,7 @@ export const TripDashboardView: React.FC<{
   const [pTitle, setPTitle] = useState('');
   const [pAmount, setPAmount] = useState('');
   const [pPeople, setPPeople] = useState('');
+  const [pIsPerPerson, setPIsPerPerson] = useState(false);
 
   // Settle state
   const [sFromId, setSFromId] = useState('');
@@ -1402,12 +1403,28 @@ export const TripDashboardView: React.FC<{
 
         {tab === 'planner' && (() => {
           const items = trip.plannedBudgetItems ?? [];
-          const totalEstPaise = items.reduce((s, it) => s + it.amountPaise, 0);
           const peopleCount = Math.max(
             1,
             Number.parseInt(pPeople, 10) || activeMembers.length || 1
           );
-          const perHeadPaise = Math.round(totalEstPaise / peopleCount);
+          const calcForCount = (n: number) => {
+            const safeN = Math.max(1, n);
+            let total = 0;
+            for (const it of items) {
+              total += it.isPerPerson ? it.amountPaise * safeN : it.amountPaise;
+            }
+            return {
+              n: safeN,
+              totalPaise: total,
+              perHeadPaise: Math.round(total / safeN),
+            };
+          };
+          const currentEst = calcForCount(peopleCount);
+          const minusOneEst = peopleCount > 1 ? calcForCount(peopleCount - 1) : null;
+          const plusOneEst = calcForCount(peopleCount + 1);
+          const totalEstPaise = currentEst.totalPaise;
+          const perHeadPaise = currentEst.perHeadPaise;
+
           const presets = [
             'Petrol',
             'Toll',
@@ -1435,6 +1452,29 @@ export const TripDashboardView: React.FC<{
                   <span style={{ fontSize: 13, color: '#CBD5E1' }}>
                     Estimated Trip Budget (Calculator Only)
                   </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      style={{ padding: '4px 10px', fontWeight: 700 }}
+                      onClick={() =>
+                        setPPeople(String(Math.max(1, peopleCount - 1)))
+                      }
+                    >
+                      -
+                    </button>
+                    <span style={{ fontWeight: 700, fontSize: 13 }}>
+                      {peopleCount} Persons
+                    </span>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      style={{ padding: '4px 10px', fontWeight: 700 }}
+                      onClick={() => setPPeople(String(peopleCount + 1))}
+                    >
+                      +
+                    </button>
+                  </div>
                 </div>
                 <div className="hero-amount">{formatCurrency(totalEstPaise, cur)}</div>
                 <div className="grid-2">
@@ -1448,6 +1488,77 @@ export const TripDashboardView: React.FC<{
                   </div>
                 </div>
               </div>
+
+              {items.length > 0 && (
+                <div className="card">
+                  <strong style={{ display: 'block', marginBottom: 8 }}>
+                    If 1 Person Changes (Total & Per Head)
+                  </strong>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: minusOneEst ? 'repeat(3, 1fr)' : 'repeat(2, 1fr)',
+                      gap: 8,
+                    }}
+                  >
+                    {minusOneEst && (
+                      <div
+                        style={{
+                          padding: 10,
+                          borderRadius: 10,
+                          background: 'var(--surface-alt)',
+                          border: '1px solid var(--border)',
+                          textAlign: 'center',
+                        }}
+                      >
+                        <div className="text-muted">{minusOneEst.n} Persons (-1)</div>
+                        <strong style={{ display: 'block', fontSize: 13 }}>
+                          {formatCurrency(minusOneEst.perHeadPaise, cur)}/head
+                        </strong>
+                        <span className="text-muted">
+                          Total: {formatCurrency(minusOneEst.totalPaise, cur)}
+                        </span>
+                      </div>
+                    )}
+                    <div
+                      style={{
+                        padding: 10,
+                        borderRadius: 10,
+                        background: 'rgba(13, 148, 136, 0.12)',
+                        border: '1px solid var(--teal)',
+                        textAlign: 'center',
+                      }}
+                    >
+                      <div className="text-teal" style={{ fontSize: 11, fontWeight: 700 }}>
+                        {currentEst.n} Persons
+                      </div>
+                      <strong style={{ display: 'block', fontSize: 14 }}>
+                        {formatCurrency(currentEst.perHeadPaise, cur)}/head
+                      </strong>
+                      <span className="text-muted">
+                        Total: {formatCurrency(currentEst.totalPaise, cur)}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        padding: 10,
+                        borderRadius: 10,
+                        background: 'var(--surface-alt)',
+                        border: '1px solid var(--border)',
+                        textAlign: 'center',
+                      }}
+                    >
+                      <div className="text-muted">{plusOneEst.n} Persons (+1)</div>
+                      <strong style={{ display: 'block', fontSize: 13 }}>
+                        {formatCurrency(plusOneEst.perHeadPaise, cur)}/head
+                      </strong>
+                      <span className="text-muted">
+                        Total: {formatCurrency(plusOneEst.totalPaise, cur)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {canEdit && (
                 <div className="card">
@@ -1482,6 +1593,7 @@ export const TripDashboardView: React.FC<{
                             id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
                             title: pTitle.trim(),
                             amountPaise: amt,
+                            isPerPerson: pIsPerPerson,
                           },
                         ];
                         setPTitle('');
@@ -1504,7 +1616,9 @@ export const TripDashboardView: React.FC<{
                         />
                       </div>
                       <div>
-                        <label className="label">Estimated Amount</label>
+                        <label className="label">
+                          {pIsPerPerson ? 'Amount Per Person' : 'Total Group Amount'}
+                        </label>
                         <input
                           className="field"
                           type="number"
@@ -1515,6 +1629,22 @@ export const TripDashboardView: React.FC<{
                           required
                         />
                       </div>
+                    </div>
+                    <div className="chip-row" style={{ marginBottom: 10 }}>
+                      <button
+                        type="button"
+                        className={`chip ${!pIsPerPerson ? 'active' : ''}`}
+                        onClick={() => setPIsPerPerson(false)}
+                      >
+                        Fixed Group Cost
+                      </button>
+                      <button
+                        type="button"
+                        className={`chip ${pIsPerPerson ? 'active' : ''}`}
+                        onClick={() => setPIsPerPerson(true)}
+                      >
+                        Per Person (× {peopleCount})
+                      </button>
                     </div>
                     <div className="row-between">
                       <div style={{ width: 130 }}>
@@ -1564,22 +1694,34 @@ export const TripDashboardView: React.FC<{
                   Bottle, Snacks) or type any custom item to estimate your trip cost.
                 </div>
               ) : (
-                items.map((it) => (
-                  <div key={it.id} className="card row-between">
-                    <strong>{it.title}</strong>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <strong>{formatCurrency(it.amountPaise, cur)}</strong>
-                      {canEdit && (
-                        <button
-                          className="btn btn-sm btn-danger"
-                          onClick={() => saveItems(items.filter((x) => x.id !== it.id))}
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      )}
+                items.map((it) => {
+                  const effective = it.isPerPerson
+                    ? it.amountPaise * peopleCount
+                    : it.amountPaise;
+                  return (
+                    <div key={it.id} className="card row-between">
+                      <div>
+                        <strong>{it.title}</strong>
+                        <div className="text-muted">
+                          {it.isPerPerson
+                            ? `${formatCurrency(it.amountPaise, cur)} × ${peopleCount} persons`
+                            : 'Fixed Group Cost'}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <strong>{formatCurrency(effective, cur)}</strong>
+                        {canEdit && (
+                          <button
+                            className="btn btn-sm btn-danger"
+                            onClick={() => saveItems(items.filter((x) => x.id !== it.id))}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </>
           );

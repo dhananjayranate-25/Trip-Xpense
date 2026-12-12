@@ -29,7 +29,7 @@ export const TripsHomeView: React.FC<{
   isOnline: boolean;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
-  onOpenTrip: (tripId: string) => void;
+  onOpenTrip: (trip: Trip) => void;
   canInstallPwa: boolean;
   onInstallPwa: () => void;
 }> = ({
@@ -317,7 +317,7 @@ export const TripsHomeView: React.FC<{
                 key={t.id}
                 className="card"
                 style={{ cursor: 'pointer' }}
-                onClick={() => onOpenTrip(t.id)}
+                onClick={() => onOpenTrip(t)}
               >
                 <div className="row-between">
                   <div>

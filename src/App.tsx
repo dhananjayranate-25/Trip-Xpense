@@ -4,7 +4,7 @@ import { TripsHomeView } from './components/TripsHomeView';
 import { TripRepository } from './data/tripRepository';
 import { getDb } from './db/indexedDb';
 import { syncPendingQueue } from './services/firebaseSync';
-import type { AppUser } from './types/models';
+import type { AppUser, Trip } from './types/models';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -14,7 +14,7 @@ interface BeforeInstallPromptEvent extends Event {
 export const App: React.FC = () => {
   const [user, setUser] = useState<AppUser | null>(null);
   const [booting, setBooting] = useState(true);
-  const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
+  const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -100,12 +100,13 @@ export const App: React.FC = () => {
     );
   }
 
-  if (selectedTripId) {
+  if (selectedTrip) {
     return (
       <TripDashboardView
-        tripId={selectedTripId}
+        tripId={selectedTrip.id}
+        initialTrip={selectedTrip}
         userId={user.id}
-        onBack={() => setSelectedTripId(null)}
+        onBack={() => setSelectedTrip(null)}
       />
     );
   }
@@ -116,7 +117,7 @@ export const App: React.FC = () => {
       isOnline={isOnline}
       theme={theme}
       onToggleTheme={toggleTheme}
-      onOpenTrip={(id) => setSelectedTripId(id)}
+      onOpenTrip={(trip) => setSelectedTrip(trip)}
       canInstallPwa={installPrompt !== null}
       onInstallPwa={handleInstallPwa}
     />

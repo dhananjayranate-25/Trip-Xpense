@@ -77,11 +77,12 @@ const PAYMENT_METHODS: { value: PaymentMethod; label: string }[] = [
 
 export const TripDashboardView: React.FC<{
   tripId: string;
+  initialTrip?: Trip;
   userId: string;
   onBack: () => void;
-}> = ({ tripId, userId, onBack }) => {
+}> = ({ tripId, initialTrip, userId, onBack }) => {
   const [tab, setTab] = useState<'overview' | 'expenses' | 'funds' | 'settlements' | 'analytics'>('overview');
-  const [trip, setTrip] = useState<Trip | null>(null);
+  const [trip, setTrip] = useState<Trip | null>(initialTrip ?? null);
   const [members, setMembers] = useState<TripMember[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [contributions, setContributions] = useState<Contribution[]>([]);

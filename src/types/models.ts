@@ -35,6 +35,18 @@ export interface PlannedBudgetItem {
   isPerPerson?: boolean;
 }
 
+export interface BudgetPlan {
+  id: string;
+  tripName: string;
+  currency: string;
+  memberNames: string[];
+  items: PlannedBudgetItem[];
+  isDeleted: boolean;
+  syncStatus: SyncStatus;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface Trip {
   id: string;
   name: string;

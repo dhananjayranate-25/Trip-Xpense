@@ -8,6 +8,7 @@ import type {
   AppSettings,
   AppUser,
   AuditLog,
+  BudgetPlan,
   Contribution,
   Expense,
   ExpenseCategory,
@@ -1419,6 +1420,37 @@ export const TripRepository = {
       }
     }
     return count;
+  },
+
+  async getBudgetPlans(): Promise<BudgetPlan[]> {
+    const db = await getDb();
+    const all = await db.getAll('budget_plans');
+    return all.filter((p) => !p.isDeleted).sort((a, b) => b.updatedAt - a.updatedAt);
+  },
+
+  async saveBudgetPlan(plan: BudgetPlan): Promise<void> {
+    const db = await getDb();
+    const updated: BudgetPlan = {
+      ...plan,
+      syncStatus: 'sync_pending',
+      updatedAt: nowMs(),
+    };
+    await db.put('budget_plans', updated);
+    await enqueueSync('budget_plans', updated.id, 'upsert', { ...updated });
+  },
+
+  async deleteBudgetPlan(id: string): Promise<void> {
+    const db = await getDb();
+    const existing = await db.get('budget_plans', id);
+    if (!existing) return;
+    const deleted: BudgetPlan = {
+      ...existing,
+      isDeleted: true,
+      syncStatus: 'sync_pending',
+      updatedAt: nowMs(),
+    };
+    await db.put('budget_plans', deleted);
+    await enqueueSync('budget_plans', deleted.id, 'upsert', { ...deleted });
   },
 
   async getPendingSyncCount(): Promise<number> {

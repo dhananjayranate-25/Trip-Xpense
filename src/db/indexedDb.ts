@@ -5,6 +5,7 @@ import type {
   AppSettings,
   AppUser,
   AuditLog,
+  BudgetPlan,
   Contribution,
   Expense,
   ExpenseSplit,
@@ -33,10 +34,11 @@ export interface TripXpenseSchema extends DBSchema {
   audit_logs: { key: string; value: AuditLog; indexes: { 'by-trip': string } };
   sync_queue: { key: string; value: SyncQueueItem; indexes: { 'by-status': string } };
   settings: { key: string; value: AppSettings };
+  budget_plans: { key: string; value: BudgetPlan };
 }
 
 const DB_NAME = 'trip_xpense_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise: Promise<IDBPDatabase<TripXpenseSchema>> | null = null;
 
@@ -94,6 +96,9 @@ export function getDb(): Promise<IDBPDatabase<TripXpenseSchema>> {
         }
         if (!db.objectStoreNames.contains('settings')) {
           db.createObjectStore('settings', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('budget_plans')) {
+          db.createObjectStore('budget_plans', { keyPath: 'id' });
         }
       },
     });

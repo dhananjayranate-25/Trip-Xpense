@@ -21,6 +21,7 @@ import { computeMemberSummaries, computeTripSummary } from '../domain/financialE
 import { syncPendingQueue } from '../services/firebaseSync';
 import type { AppUser, Trip, TripStatus } from '../types/models';
 import { formatCurrency, parseToPaise, SUPPORTED_CURRENCIES, toEditableAmount } from '../utils/currency';
+import { BudgetPlannerView } from './BudgetPlannerView';
 
 interface TripCardSummary {
   totalContributionsPaise: number;
@@ -58,6 +59,7 @@ export const TripsHomeView: React.FC<{
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<TripStatus | 'all'>('all');
   const [showArchived, setShowArchived] = useState(false);
+  const [showBudgetPlanner, setShowBudgetPlanner] = useState(false);
   const [pendingSync, setPendingSync] = useState(0);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [deletedTripUndo, setDeletedTripUndo] = useState<Trip | null>(null);
@@ -342,24 +344,36 @@ export const TripsHomeView: React.FC<{
           {(['all', 'upcoming', 'ongoing', 'completed', 'settled'] as const).map((s) => (
             <button
               key={s}
-              className={`chip ${statusFilter === s && !showArchived ? 'active' : ''}`}
+              className={`chip ${statusFilter === s && !showArchived && !showBudgetPlanner ? 'active' : ''}`}
               onClick={() => {
                 setStatusFilter(s);
                 setShowArchived(false);
+                setShowBudgetPlanner(false);
               }}
             >
               {s === 'all' ? 'All' : s.charAt(0).toUpperCase() + s.slice(1)}
             </button>
           ))}
           <button
-            className={`chip ${showArchived ? 'active' : ''}`}
-            onClick={() => setShowArchived(!showArchived)}
+            className={`chip ${showArchived && !showBudgetPlanner ? 'active' : ''}`}
+            onClick={() => {
+              setShowArchived(!showArchived);
+              setShowBudgetPlanner(false);
+            }}
           >
             Archived
           </button>
+          <button
+            className={`chip ${showBudgetPlanner ? 'active' : ''}`}
+            onClick={() => setShowBudgetPlanner(!showBudgetPlanner)}
+          >
+            Budget Planner
+          </button>
         </div>
 
-        {filtered.length === 0 ? (
+        {showBudgetPlanner ? (
+          <BudgetPlannerView isReadOnly={isReadOnly} isOnline={isOnline} />
+        ) : filtered.length === 0 ? (
           <div className="card" style={{ textAlign: 'center', padding: 36 }}>
             <h3 style={{ margin: '0 0 6px' }}>No trips yet</h3>
             <p className="text-muted">
@@ -448,7 +462,7 @@ export const TripsHomeView: React.FC<{
         )}
       </main>
 
-      {!isReadOnly && (
+      {!isReadOnly && !showBudgetPlanner && (
         <button className="fab" onClick={openCreateModal}>
           <Plus size={18} /> New Trip
         </button>

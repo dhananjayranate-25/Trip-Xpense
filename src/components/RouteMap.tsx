@@ -1,11 +1,13 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import type { RoutePlanSummary } from '../services/routePlanner';
 
 export const RouteMap: React.FC<{ routePlan: RoutePlanSummary }> = ({ routePlan }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -16,7 +18,14 @@ export const RouteMap: React.FC<{ routePlan: RoutePlanSummary }> = ({ routePlan 
       mapRef.current = null;
     }
 
-    const map = L.map(el, { zoomControl: true });
+    const map = L.map(el, {
+      zoomControl: true,
+      dragging: true,
+      touchZoom: true,
+      scrollWheelZoom: true,
+      doubleClickZoom: true,
+      boxZoom: true,
+    });
     mapRef.current = map;
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -30,7 +39,6 @@ export const RouteMap: React.FC<{ routePlan: RoutePlanSummary }> = ({ routePlan 
       opacity: 0.9,
     }).addTo(map);
 
-    // Numbered waypoint markers
     (routePlan.waypoints ?? []).forEach((wp, idx) => {
       const isStart = idx === 0;
       const badge = isStart ? 'S' : String(idx);
@@ -43,7 +51,6 @@ export const RouteMap: React.FC<{ routePlan: RoutePlanSummary }> = ({ routePlan 
       L.marker([wp.lat, wp.lon], { icon }).bindPopup(wp.label).addTo(map);
     });
 
-    // Toll plaza markers
     (routePlan.tollPlazas ?? []).forEach((tp) => {
       const tollIcon = L.divIcon({
         className: 'custom-toll-pin',
@@ -56,7 +63,7 @@ export const RouteMap: React.FC<{ routePlan: RoutePlanSummary }> = ({ routePlan 
         .addTo(map);
     });
 
-    map.fitBounds(polyline.getBounds(), { padding: [24, 24] });
+    map.fitBounds(polyline.getBounds(), { padding: [44, 44] });
 
     return () => {
       map.remove();
@@ -64,19 +71,66 @@ export const RouteMap: React.FC<{ routePlan: RoutePlanSummary }> = ({ routePlan 
     };
   }, [routePlan]);
 
+  useEffect(() => {
+    const t = setTimeout(() => {
+      mapRef.current?.invalidateSize();
+    }, 100);
+    return () => clearTimeout(t);
+  }, [expanded]);
+
   if (!routePlan.routeCoords || routePlan.routeCoords.length === 0) return null;
 
   return (
     <div
-      ref={containerRef}
-      style={{
-        width: '100%',
-        height: 260,
-        borderRadius: 12,
-        overflow: 'hidden',
-        marginBottom: 10,
-        border: '1px solid var(--border)',
-      }}
-    />
+      style={
+        expanded
+          ? {
+              position: 'fixed',
+              inset: 12,
+              zIndex: 60,
+              borderRadius: 14,
+              overflow: 'hidden',
+              border: '2px solid var(--navy)',
+              background: '#fff',
+              boxShadow: '0 12px 40px rgba(0,0,0,0.45)',
+            }
+          : {
+              position: 'relative',
+              width: '100%',
+              height: 340,
+              borderRadius: 12,
+              overflow: 'hidden',
+              marginBottom: 10,
+              border: '1px solid var(--border)',
+            }
+      }
+    >
+      <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
+      <button
+        type="button"
+        title={expanded ? 'Minimize Map' : 'Expand Map'}
+        onClick={() => setExpanded(!expanded)}
+        style={{
+          position: 'absolute',
+          top: 10,
+          right: 10,
+          zIndex: 1000,
+          background: '#0D1B3E',
+          color: '#fff',
+          border: 'none',
+          borderRadius: 8,
+          padding: '6px 10px',
+          cursor: 'pointer',
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 4,
+          fontSize: 12,
+          fontWeight: 600,
+        }}
+      >
+        {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+        {expanded ? 'Close' : 'Full Map'}
+      </button>
+    </div>
   );
 };

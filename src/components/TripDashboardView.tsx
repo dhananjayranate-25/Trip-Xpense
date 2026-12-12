@@ -1566,19 +1566,16 @@ export const TripDashboardView: React.FC<{
                 </div>
               )}
 
-              {items.length > 0 && activeMembers.length > 0 && (
+              {items.length > 0 && (
                 <div className="card">
                   <strong style={{ display: 'block', marginBottom: 8 }}>
-                    Member-wise Estimated Per Head ({activeMembers.length} Members)
+                    Member-wise Estimated Per Head ({peopleCount} Members)
                   </strong>
-                  {activeMembers.map((m) => (
-                    <div key={m.id} className="row-between" style={{ padding: '4px 0', fontSize: 13 }}>
-                      <span>{m.fullName}</span>
+                  {Array.from({ length: peopleCount }, (_, idx) => (
+                    <div key={idx} className="row-between" style={{ padding: '4px 0', fontSize: 13 }}>
+                      <span>Member {idx + 1}</span>
                       <strong className="text-teal">
-                        {formatCurrency(
-                          Math.round(calcForCount(activeMembers.length).totalPaise / activeMembers.length),
-                          cur
-                        )}
+                        {formatCurrency(perHeadPaise, cur)}
                       </strong>
                     </div>
                   ))}

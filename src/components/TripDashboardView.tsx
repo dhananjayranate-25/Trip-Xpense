@@ -1145,76 +1145,246 @@ export const TripDashboardView: React.FC<{
           </>
         )}
 
-        {tab === 'analytics' && (
-          <>
-            <div className="card">
-              <h3 style={{ marginTop: 0 }}>Category-wise Expenses</h3>
-              <CategoryDonutChart expenses={expenses} currency={cur} />
-            </div>
+        {tab === 'analytics' && (() => {
+          const totalCashSpent = expenses
+            .filter((e) => e.paymentMethod === 'cash')
+            .reduce((s, e) => s + e.amountPaise, 0);
+          const totalOnlineSpent = expenses
+            .filter((e) => e.paymentMethod !== 'cash')
+            .reduce((s, e) => s + e.amountPaise, 0);
+          const totalCashContributed = contributions
+            .filter((c) => c.paymentMethod === 'cash')
+            .reduce((s, c) => s + c.amountPaise, 0);
+          const totalOnlineContributed = contributions
+            .filter((c) => c.paymentMethod !== 'cash')
+            .reduce((s, c) => s + c.amountPaise, 0);
 
-            <div className="card">
-              <h3 style={{ marginTop: 0 }}>Member-wise Paid vs Expense Share</h3>
-              <MemberBarChart members={memberSummaries} currency={cur} />
-            </div>
+          // Group expenses by day (YYYY-MM-DD)
+          const dayMap: Record<
+            string,
+            {
+              totalPaise: number;
+              cashPaise: number;
+              onlinePaise: number;
+              memberShares: Record<string, number>;
+              memberPaid: Record<string, number>;
+              titles: string[];
+            }
+          > = {};
 
-            <div className="card">
-              <h3 style={{ marginTop: 0 }}>Daily Expense Trend</h3>
-              <DailyTrendChart expenses={expenses} currency={cur} />
-            </div>
+          for (const e of expenses) {
+            const key = new Date(e.expenseDate).toISOString().slice(0, 10);
+            if (!dayMap[key]) {
+              dayMap[key] = {
+                totalPaise: 0,
+                cashPaise: 0,
+                onlinePaise: 0,
+                memberShares: {},
+                memberPaid: {},
+                titles: [],
+              };
+            }
+            const d = dayMap[key];
+            d.totalPaise += e.amountPaise;
+            if (e.paymentMethod === 'cash') d.cashPaise += e.amountPaise;
+            else d.onlinePaise += e.amountPaise;
+            d.titles.push(`${e.title} (${formatCurrency(e.amountPaise, cur)})`);
 
-            <div className="card">
-              <h3 style={{ marginTop: 0 }}>Cash vs Online Spending</h3>
-              <div className="row-between">
-                <span>Cash Spending</span>
-                <strong>
-                  {formatCurrency(
-                    expenses
-                      .filter((e) => e.paymentMethod === 'cash')
-                      .reduce((s, e) => s + e.amountPaise, 0),
-                    cur
-                  )}
-                </strong>
-              </div>
-              <div className="row-between" style={{ marginTop: 6 }}>
-                <span>Online Spending</span>
-                <strong>
-                  {formatCurrency(
-                    expenses
-                      .filter((e) => e.paymentMethod !== 'cash')
-                      .reduce((s, e) => s + e.amountPaise, 0),
-                    cur
-                  )}
-                </strong>
-              </div>
-            </div>
+            if (e.paymentSource === 'personal_member' && e.paidByMemberId) {
+              d.memberPaid[e.paidByMemberId] =
+                (d.memberPaid[e.paidByMemberId] ?? 0) + e.amountPaise;
+            }
 
-            <h3 style={{ margin: '14px 0 8px' }}>Audit History ({auditLogs.length})</h3>
-            {auditLogs.length === 0 ? (
-              <div className="card text-muted">No audit history recorded yet.</div>
-            ) : (
-              auditLogs.slice(0, 50).map((log) => (
-                <div key={log.id} className="card" style={{ padding: '10px 14px' }}>
-                  <div className="row-between" style={{ marginBottom: 4 }}>
-                    <span
-                      className="chip active"
-                      style={{ fontSize: 10, padding: '2px 8px', textTransform: 'uppercase' }}
-                    >
-                      {log.entityType} • {log.action.replace('_', ' ')}
-                    </span>
-                    <span className="text-muted">
-                      {new Date(log.createdAt).toLocaleString()}
-                    </span>
+            const expSplits = splits.filter((s) => s.expenseId === e.id);
+            for (const sp of expSplits) {
+              d.memberShares[sp.memberId] =
+                (d.memberShares[sp.memberId] ?? 0) + sp.sharePaise;
+            }
+          }
+
+          const dailyEntries = Object.entries(dayMap).sort((a, b) =>
+            b[0].localeCompare(a[0])
+          );
+
+          return (
+            <>
+              <div className="card">
+                <h3 style={{ marginTop: 0 }}>Full Trip Cash vs Online Summary</h3>
+                <div className="grid-2">
+                  <div
+                    style={{
+                      padding: 10,
+                      borderRadius: 12,
+                      background: 'var(--surface-alt)',
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    <div className="text-muted">Total Cash Spent</div>
+                    <strong style={{ fontSize: 16, color: 'var(--warning)' }}>
+                      {formatCurrency(totalCashSpent, cur)}
+                    </strong>
+                    <div className="text-muted" style={{ marginTop: 4 }}>
+                      Contributed: {formatCurrency(totalCashContributed, cur)}
+                    </div>
+                    <div className="text-muted">
+                      Available: {formatCurrency(summary.availableCommonCashPaise, cur)}
+                    </div>
                   </div>
-                  <div style={{ fontSize: 13, fontWeight: 600 }}>
-                    {log.summary.replace(/(\d+)\s*paise/g, (_, p) =>
-                      formatCurrency(Number(p), cur)
-                    )}
+                  <div
+                    style={{
+                      padding: 10,
+                      borderRadius: 12,
+                      background: 'var(--surface-alt)',
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    <div className="text-muted">Total Online Spent</div>
+                    <strong style={{ fontSize: 16, color: 'var(--royal)' }}>
+                      {formatCurrency(totalOnlineSpent, cur)}
+                    </strong>
+                    <div className="text-muted" style={{ marginTop: 4 }}>
+                      Contributed: {formatCurrency(totalOnlineContributed, cur)}
+                    </div>
+                    <div className="text-muted">
+                      Available: {formatCurrency(summary.availableCommonOnlinePaise, cur)}
+                    </div>
                   </div>
                 </div>
-              ))
-            )}
-          </>
-        )}
+                <div
+                  className="row-between"
+                  style={{
+                    marginTop: 10,
+                    paddingTop: 8,
+                    borderTop: '1px solid var(--border)',
+                    fontSize: 14,
+                  }}
+                >
+                  <strong>Total Trip Spending (Cash + Online)</strong>
+                  <strong className="text-teal">
+                    {formatCurrency(totalCashSpent + totalOnlineSpent, cur)}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="card">
+                <h3 style={{ marginTop: 0 }}>Daily Expense Summary (Group & Individual)</h3>
+                {dailyEntries.length === 0 ? (
+                  <p className="text-muted">No expenses recorded yet.</p>
+                ) : (
+                  dailyEntries.map(([day, info]) => {
+                    const label = new Date(day).toLocaleDateString('en-IN', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                    });
+                    const involvedIds = Array.from(
+                      new Set([
+                        ...Object.keys(info.memberShares),
+                        ...Object.keys(info.memberPaid),
+                      ])
+                    );
+
+                    return (
+                      <div
+                        key={day}
+                        style={{
+                          padding: 12,
+                          borderRadius: 12,
+                          background: 'var(--surface-alt)',
+                          border: '1px solid var(--border)',
+                          marginBottom: 10,
+                        }}
+                      >
+                        <div className="row-between" style={{ marginBottom: 4 }}>
+                          <strong>{label}</strong>
+                          <strong className="text-teal">
+                            Group: {formatCurrency(info.totalPaise, cur)}
+                          </strong>
+                        </div>
+                        <div className="text-muted" style={{ marginBottom: 6 }}>
+                          Cash: {formatCurrency(info.cashPaise, cur)} • Online:{' '}
+                          {formatCurrency(info.onlinePaise, cur)}
+                        </div>
+                        <div className="text-muted" style={{ marginBottom: 8, fontSize: 11 }}>
+                          {info.titles.join(' • ')}
+                        </div>
+                        <div
+                          style={{
+                            borderTop: '1px solid var(--border)',
+                            paddingTop: 6,
+                            fontSize: 12,
+                          }}
+                        >
+                          <strong style={{ display: 'block', marginBottom: 4 }}>
+                            Individual Breakdown:
+                          </strong>
+                          {involvedIds.map((mid) => {
+                            const share = info.memberShares[mid] ?? 0;
+                            const paid = info.memberPaid[mid] ?? 0;
+                            return (
+                              <div key={mid} className="row-between" style={{ padding: '2px 0' }}>
+                                <span>{memberNameById[mid] ?? 'Member'}</span>
+                                <span>
+                                  {paid > 0 && (
+                                    <span style={{ color: 'var(--royal)', marginRight: 8 }}>
+                                      Paid: {formatCurrency(paid, cur)}
+                                    </span>
+                                  )}
+                                  <strong>Share: {formatCurrency(share, cur)}</strong>
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="card">
+                <h3 style={{ marginTop: 0 }}>Category-wise Expenses</h3>
+                <CategoryDonutChart expenses={expenses} currency={cur} />
+              </div>
+
+              <div className="card">
+                <h3 style={{ marginTop: 0 }}>Member-wise Paid vs Expense Share</h3>
+                <MemberBarChart members={memberSummaries} currency={cur} />
+              </div>
+
+              <div className="card">
+                <h3 style={{ marginTop: 0 }}>Daily Expense Trend</h3>
+                <DailyTrendChart expenses={expenses} currency={cur} />
+              </div>
+
+              <h3 style={{ margin: '14px 0 8px' }}>Audit History ({auditLogs.length})</h3>
+              {auditLogs.length === 0 ? (
+                <div className="card text-muted">No audit history recorded yet.</div>
+              ) : (
+                auditLogs.slice(0, 50).map((log) => (
+                  <div key={log.id} className="card" style={{ padding: '10px 14px' }}>
+                    <div className="row-between" style={{ marginBottom: 4 }}>
+                      <span
+                        className="chip active"
+                        style={{ fontSize: 10, padding: '2px 8px', textTransform: 'uppercase' }}
+                      >
+                        {log.entityType} • {log.action.replace('_', ' ')}
+                      </span>
+                      <span className="text-muted">
+                        {new Date(log.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 13, fontWeight: 600 }}>
+                      {log.summary.replace(/(\d+)\s*paise/g, (_, p) =>
+                        formatCurrency(Number(p), cur)
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </>
+          );
+        })()}
       </main>
 
       {canEdit && (

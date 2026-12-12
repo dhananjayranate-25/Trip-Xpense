@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { getDb } from '../db/indexedDb';
 import { equalSplit, type SplitAllocation } from '../domain/splitCalculator';
+import { formatCurrency } from '../utils/currency';
 import type {
   Account,
   AccountTransaction,
@@ -668,7 +669,7 @@ export const TripRepository = {
       contribId,
       'create',
       params.actorUserId,
-      `Recorded contribution of ${params.amountPaise} paise via ${params.paymentMethod}`
+      `Recorded contribution of ${formatCurrency(params.amountPaise, trip.currency)} via ${params.paymentMethod}`
     );
     await enqueueSync('contributions', contribId, 'upsert', { ...contrib }, params.tripId);
     await enqueueSync('account_transactions', tx.id, 'upsert', { ...tx }, params.tripId);
@@ -758,7 +759,7 @@ export const TripRepository = {
       updated.id,
       'update',
       params.actorUserId,
-      `Edited contribution (${oldContrib.amountPaise} -> ${updated.amountPaise} paise)`
+      `Edited contribution (${formatCurrency(oldContrib.amountPaise)} -> ${formatCurrency(updated.amountPaise)})`
     );
   },
 
@@ -813,7 +814,7 @@ export const TripRepository = {
       contrib.id,
       'soft_delete',
       actorUserId,
-      `Deleted contribution "${contrib.description}" (${contrib.amountPaise} paise)`
+      `Deleted contribution "${contrib.description}" (${formatCurrency(contrib.amountPaise)})`
     );
   },
 
@@ -878,7 +879,7 @@ export const TripRepository = {
       tx.id,
       'transfer',
       params.actorUserId,
-      `Internal transfer ${params.amountPaise} paise (${source.name} -> ${dest.name})`
+      `Internal transfer ${formatCurrency(params.amountPaise)} (${source.name} -> ${dest.name})`
     );
     await enqueueSync('account_transactions', tx.id, 'upsert', { ...tx }, params.tripId);
     await enqueueSync('accounts', updSource.id, 'upsert', { ...updSource }, params.tripId);
@@ -1059,7 +1060,7 @@ export const TripRepository = {
       expenseId,
       'create',
       params.actorUserId,
-      `Added expense "${expense.title}" (${params.amountPaise} paise, ${params.splitMethod})`
+      `Added expense "${expense.title}" (${formatCurrency(params.amountPaise, trip.currency)}, ${params.splitMethod})`
     );
     await enqueueSync('expenses', expenseId, 'upsert', { ...expense }, params.tripId);
     await enqueueSync('account_transactions', tx.id, 'upsert', { ...tx }, params.tripId);
@@ -1285,7 +1286,7 @@ export const TripRepository = {
       updatedExp.id,
       'update',
       params.actorUserId,
-      `Edited expense "${oldExp.title}" (${oldExp.amountPaise} paise) -> "${updatedExp.title}" (${updatedExp.amountPaise} paise)`
+      `Edited expense "${oldExp.title}" (${formatCurrency(oldExp.amountPaise)}) -> "${updatedExp.title}" (${formatCurrency(updatedExp.amountPaise)})`
     );
   },
 
@@ -1331,7 +1332,7 @@ export const TripRepository = {
       id,
       'settle',
       params.actorUserId,
-      `Recorded settlement of ${params.amountPaise} paise via ${params.paymentMethod}`
+      `Recorded settlement of ${formatCurrency(params.amountPaise)} via ${params.paymentMethod}`
     );
     await enqueueSync('settlements', id, 'upsert', { ...settlement }, params.tripId);
     return id;

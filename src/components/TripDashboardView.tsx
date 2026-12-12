@@ -1190,7 +1190,11 @@ export const TripDashboardView: React.FC<{
                       {new Date(log.createdAt).toLocaleString()}
                     </span>
                   </div>
-                  <div style={{ fontSize: 13, fontWeight: 600 }}>{log.summary}</div>
+                  <div style={{ fontSize: 13, fontWeight: 600 }}>
+                    {log.summary.replace(/(\d+)\s*paise/g, (_, p) =>
+                      formatCurrency(Number(p), cur)
+                    )}
+                  </div>
                 </div>
               ))
             )}

@@ -5,7 +5,15 @@ import type {
   SettlementSuggestion,
   TripFinancialSummary,
 } from '../domain/financialEngine';
-import type { Contribution, Expense, ExpenseSplit, Settlement, Trip } from '../types/models';
+import type {
+  BudgetPlan,
+  Contribution,
+  Expense,
+  ExpenseSplit,
+  Settlement,
+  Trip,
+} from '../types/models';
+import { formatDuration } from './routePlanner';
 
 export type PdfAction = 'download' | 'share';
 
@@ -331,4 +339,120 @@ export async function exportMemberPdf(params: {
 
   addPageFooters(doc);
   await deliverPdf(doc, `${member.fullName.replace(/\s+/g, '_')}_Statement.pdf`, action);
+}
+
+export async function exportBudgetPlanPdf(params: {
+  plan: BudgetPlan;
+  action?: PdfAction;
+}): Promise<void> {
+  const { plan, action = 'download' } = params;
+  const cur = plan.currency;
+  const peopleCount = Math.max(1, plan.memberNames.length);
+
+  const calc = (n: number) => {
+    const safeN = Math.max(1, n);
+    let total = 0;
+    for (const it of plan.items) {
+      total += it.isPerPerson ? it.amountPaise * safeN : it.amountPaise;
+    }
+    return { n: safeN, totalPaise: total, perHeadPaise: Math.round(total / safeN) };
+  };
+
+  const currEst = calc(peopleCount);
+  const minusOne = peopleCount > 1 ? calc(peopleCount - 1) : null;
+  const plusOne = calc(peopleCount + 1);
+
+  const doc = new jsPDF();
+  let y = addHeaderBanner(
+    doc,
+    `Trip Xpense - ${plan.tripName}`,
+    `Tentative Budget Plan (Estimate Only)  |  Members: ${peopleCount}`
+  );
+
+  y = addSectionTitle(doc, 'Estimated Cost Summary', y);
+  const summaryRows: string[][] = [
+    ['Total Estimated Budget', fmtPdfMoney(currEst.totalPaise, cur)],
+    [`Estimated Per Head (${currEst.n} Persons)`, fmtPdfMoney(currEst.perHeadPaise, cur)],
+  ];
+  if (minusOne) {
+    summaryRows.push([
+      `If ${minusOne.n} Persons (-1)`,
+      `${fmtPdfMoney(minusOne.perHeadPaise, cur)}/head (Total ${fmtPdfMoney(minusOne.totalPaise, cur)})`,
+    ]);
+  }
+  summaryRows.push([
+    `If ${plusOne.n} Persons (+1)`,
+    `${fmtPdfMoney(plusOne.perHeadPaise, cur)}/head (Total ${fmtPdfMoney(plusOne.totalPaise, cur)})`,
+  ]);
+
+  autoTable(doc, {
+    startY: y,
+    head: [['Summary Metric', 'Estimate']],
+    body: summaryRows,
+    theme: 'striped',
+    headStyles: { fillColor: [13, 27, 62], fontSize: 9.5 },
+    bodyStyles: { fontSize: 9.5, cellPadding: 3.2 },
+    columnStyles: { 1: { halign: 'right', fontStyle: 'bold' } },
+  });
+
+  if (plan.items.length > 0) {
+    y = addSectionTitle(doc, 'Planned Expense Items', lastY(doc) + 10);
+    autoTable(doc, {
+      startY: y,
+      head: [['Item', 'Type', 'Effective Amount']],
+      body: plan.items.map((it) => {
+        const eff = it.isPerPerson ? it.amountPaise * peopleCount : it.amountPaise;
+        return [
+          it.title,
+          it.isPerPerson ? `Per Person (${fmtPdfMoney(it.amountPaise, cur)} x ${peopleCount})` : 'Fixed Group',
+          fmtPdfMoney(eff, cur),
+        ];
+      }),
+      theme: 'striped',
+      headStyles: { fillColor: [13, 148, 136], fontSize: 9 },
+      bodyStyles: { fontSize: 9, cellPadding: 3 },
+      columnStyles: { 2: { halign: 'right', fontStyle: 'bold' } },
+    });
+  }
+
+  y = addSectionTitle(doc, 'Member-wise Per Head Share', lastY(doc) + 10);
+  autoTable(doc, {
+    startY: y,
+    head: [['Member', 'Estimated Share']],
+    body: plan.memberNames.map((m) => [m, fmtPdfMoney(currEst.perHeadPaise, cur)]),
+    theme: 'striped',
+    headStyles: { fillColor: [30, 64, 175], fontSize: 9 },
+    bodyStyles: { fontSize: 9, cellPadding: 3 },
+    columnStyles: { 1: { halign: 'right', fontStyle: 'bold' } },
+  });
+
+  if (plan.routePlan) {
+    const rp = plan.routePlan;
+    y = addSectionTitle(doc, 'Optimized Route & Petrol Estimate', lastY(doc) + 10);
+    autoTable(doc, {
+      startY: y,
+      head: [['Route Leg', 'Distance & Time']],
+      body: [
+        ...rp.legs.map((l, i) => [
+          `${i + 1}. ${l.from} -> ${l.to}`,
+          `${l.distanceKm} km (${formatDuration(l.durationMinutes)})`,
+        ]),
+        ['Total Distance & Time', `${rp.totalDistanceKm} km (${formatDuration(rp.totalDurationMinutes)})`],
+        ['Estimated Petrol', `${rp.estimatedFuelLiters} L (${fmtPdfMoney(rp.estimatedPetrolPaise, cur)})`],
+        [
+          `Toll Plazas (${rp.tollPlazas?.length ?? 0})`,
+          rp.tollPlazas && rp.tollPlazas.length > 0
+            ? `${rp.tollPlazas.map((t) => t.name).join(', ')} (Est. ${fmtPdfMoney(rp.estimatedTollPaise ?? 0, cur)})`
+            : 'None detected',
+        ],
+      ],
+      theme: 'striped',
+      headStyles: { fillColor: [13, 27, 62], fontSize: 9 },
+      bodyStyles: { fontSize: 9, cellPadding: 3 },
+      columnStyles: { 1: { halign: 'right', fontStyle: 'bold' } },
+    });
+  }
+
+  addPageFooters(doc);
+  await deliverPdf(doc, `${plan.tripName.replace(/\s+/g, '_')}_Budget_Plan.pdf`, action);
 }

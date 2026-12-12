@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Edit3, MapPin, Navigation, Plus, Trash2, UserMinus, UserPlus } from 'lucide-react';
+import { Edit3, FileDown, MapPin, Navigation, Plus, Share2, Trash2, UserMinus, UserPlus } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 import { TripRepository } from '../data/tripRepository';
 import { syncPendingQueue } from '../services/firebaseSync';
+import { exportBudgetPlanPdf } from '../services/pdfReports';
 import {
   cacheSelectedPlace,
   computeShortestRoute,
@@ -185,32 +186,52 @@ export const BudgetPlannerView: React.FC<{
                     </div>
                     <strong style={{ fontSize: 18 }}>{activePlan.tripName}</strong>
                   </div>
-                  {!isReadOnly && (
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button
-                        className="icon-btn"
-                        title="Edit Plan Name"
-                        onClick={() => {
-                          setEditingPlan(activePlan);
-                          setPlanName(activePlan.tripName);
-                          setShowPlanModal(true);
-                        }}
-                      >
-                        <Edit3 size={16} />
-                      </button>
-                      <button
-                        className="icon-btn"
-                        title="Delete Plan"
-                        onClick={async () => {
-                          await TripRepository.deleteBudgetPlan(activePlan.id);
-                          await loadPlans();
-                          if (isOnline) void syncPendingQueue(true);
-                        }}
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  )}
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      className="icon-btn"
+                      title="Download Budget Plan PDF"
+                      onClick={() =>
+                        exportBudgetPlanPdf({ plan: activePlan, action: 'download' })
+                      }
+                    >
+                      <FileDown size={16} />
+                    </button>
+                    <button
+                      className="icon-btn"
+                      title="Share Budget Plan PDF"
+                      onClick={() =>
+                        exportBudgetPlanPdf({ plan: activePlan, action: 'share' })
+                      }
+                    >
+                      <Share2 size={16} />
+                    </button>
+                    {!isReadOnly && (
+                      <>
+                        <button
+                          className="icon-btn"
+                          title="Edit Plan Name"
+                          onClick={() => {
+                            setEditingPlan(activePlan);
+                            setPlanName(activePlan.tripName);
+                            setShowPlanModal(true);
+                          }}
+                        >
+                          <Edit3 size={16} />
+                        </button>
+                        <button
+                          className="icon-btn"
+                          title="Delete Plan"
+                          onClick={async () => {
+                            await TripRepository.deleteBudgetPlan(activePlan.id);
+                            await loadPlans();
+                            if (isOnline) void syncPendingQueue(true);
+                          }}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 <div className="hero-amount">

@@ -333,46 +333,60 @@ export const TripsHomeView: React.FC<{
       )}
 
       <main className="content">
-        <input
-          className="field"
-          placeholder="Search trips by name or destination..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-
-        <div className="chip-row">
-          {(['all', 'upcoming', 'ongoing', 'completed', 'settled'] as const).map((s) => (
-            <button
-              key={s}
-              className={`chip ${statusFilter === s && !showArchived && !showBudgetPlanner ? 'active' : ''}`}
-              onClick={() => {
-                setStatusFilter(s);
-                setShowArchived(false);
-                setShowBudgetPlanner(false);
-              }}
-            >
-              {s === 'all' ? 'All' : s.charAt(0).toUpperCase() + s.slice(1)}
-            </button>
-          ))}
+        <div
+          className="grid-2"
+          style={{ marginBottom: 12 }}
+        >
           <button
-            className={`chip ${showArchived && !showBudgetPlanner ? 'active' : ''}`}
-            onClick={() => {
-              setShowArchived(!showArchived);
-              setShowBudgetPlanner(false);
-            }}
+            type="button"
+            className={`btn ${!showBudgetPlanner ? 'btn-primary' : 'btn-outline'}`}
+            onClick={() => setShowBudgetPlanner(false)}
           >
-            Archived
+            Trips ({trips.filter((t) => !t.isArchived).length})
           </button>
           <button
-            className={`chip ${showBudgetPlanner ? 'active' : ''}`}
-            onClick={() => setShowBudgetPlanner(!showBudgetPlanner)}
+            type="button"
+            className={`btn ${showBudgetPlanner ? 'btn-teal' : 'btn-outline'}`}
+            onClick={() => setShowBudgetPlanner(true)}
           >
-            Budget Planner
+            Budget Planner (All Members)
           </button>
         </div>
 
+        {!showBudgetPlanner && (
+          <>
+            <input
+              className="field"
+              placeholder="Search trips by name or destination..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+
+            <div className="chip-row">
+              {(['all', 'upcoming', 'ongoing', 'completed', 'settled'] as const).map((s) => (
+                <button
+                  key={s}
+                  className={`chip ${statusFilter === s && !showArchived ? 'active' : ''}`}
+                  onClick={() => {
+                    setStatusFilter(s);
+                    setShowArchived(false);
+                  }}
+                >
+                  {s === 'all' ? 'All' : s.charAt(0).toUpperCase() + s.slice(1)}
+                </button>
+              ))}
+              <button
+                className={`chip ${showArchived ? 'active' : ''}`}
+                onClick={() => setShowArchived(!showArchived)}
+              >
+                Archived
+              </button>
+            </div>
+          </>
+        )}
+
         {showBudgetPlanner ? (
-          <BudgetPlannerView isReadOnly={isReadOnly} isOnline={isOnline} />
+          <BudgetPlannerView isReadOnly={false} isOnline={isOnline} />
         ) : filtered.length === 0 ? (
           <div className="card" style={{ textAlign: 'center', padding: 36 }}>
             <h3 style={{ margin: '0 0 6px' }}>No trips yet</h3>

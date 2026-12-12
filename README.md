@@ -93,19 +93,6 @@ npm run preview
 
 ---
 
-## 🌐 Deploy on Render (Free HTTPS + Android Install)
-
-This repository includes a ready-to-use [`render.yaml`](render.yaml) blueprint:
-
-1. Push this repository to GitHub.
-2. Go to [Render](https://render.com) → **New +** → **Blueprint** (or **Static Site**).
-3. Connect `dhananjayranate-25/Trip-Xpense`:
-   - **Build Command:** `npm install && npm run build`
-   - **Publish Directory:** `dist`
-4. Open your deployed `https://...onrender.com` URL in **Google Chrome on Android** and tap **Install App**.
-
----
-
 <div align="center">
   <img src="https://capsule-render.vercel.app/api?type=waving&color=0:0D9488,50:1E40AF,100:0D1B3E&height=100&section=footer" width="100%" />
   <sub>Built with ❤️ for smarter group travel • <b>Trip Xpense</b></sub>

@@ -164,13 +164,17 @@ export async function syncWithSupabase(isOnline: boolean): Promise<SupabaseSyncR
     const remaining = (await idb.getAll('sync_queue')).filter(
       (q) => q.status === 'pending' || q.status === 'failed'
     ).length;
+    const msg =
+      err instanceof Error
+        ? err.message
+        : (err as { message?: string })?.message || 'Supabase pull failed.';
     return {
       status: 'sync_failed',
       pushedCount: pushed,
       pulledCount: pulled,
       failedCount: failed + 1,
       pendingCount: remaining,
-      message: err instanceof Error ? err.message : 'Supabase pull failed.',
+      message: msg,
     };
   }
 

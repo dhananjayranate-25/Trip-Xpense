@@ -15,6 +15,9 @@ create index if not exists idx_trip_records_updated on public.trip_records (upda
 
 alter table public.trip_records enable row level security;
 
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table public.trip_records to anon, authenticated;
+
 -- Shared group workspace policy (allows trip members opening the app to sync)
 drop policy if exists "Allow trip_records access" on public.trip_records;
 create policy "Allow trip_records access"

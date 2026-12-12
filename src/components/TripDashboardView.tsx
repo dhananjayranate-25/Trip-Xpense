@@ -672,10 +672,16 @@ export const TripDashboardView: React.FC<{
               </div>
             )}
 
-            {canEdit && (
-              <>
-                <h3 style={{ margin: '14px 0 8px' }}>Quick Actions</h3>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <h3 style={{ margin: '14px 0 8px' }}>Quick Actions</h3>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                className="btn btn-outline btn-sm"
+                onClick={() => setTab('planner')}
+              >
+                Budget Planner
+              </button>
+              {canEdit && (
+                <>
                   <button
                     className="btn btn-outline btn-sm"
                     onClick={() => {
@@ -718,9 +724,9 @@ export const TripDashboardView: React.FC<{
                   >
                     <ArrowLeftRight size={15} /> Cash ↔ Online
                   </button>
-                </div>
-              </>
-            )}
+                </>
+              )}
+            </div>
           </>
         )}
 
@@ -1557,6 +1563,25 @@ export const TripDashboardView: React.FC<{
                       </span>
                     </div>
                   </div>
+                </div>
+              )}
+
+              {items.length > 0 && activeMembers.length > 0 && (
+                <div className="card">
+                  <strong style={{ display: 'block', marginBottom: 8 }}>
+                    Member-wise Estimated Per Head ({activeMembers.length} Members)
+                  </strong>
+                  {activeMembers.map((m) => (
+                    <div key={m.id} className="row-between" style={{ padding: '4px 0', fontSize: 13 }}>
+                      <span>{m.fullName}</span>
+                      <strong className="text-teal">
+                        {formatCurrency(
+                          Math.round(calcForCount(activeMembers.length).totalPaise / activeMembers.length),
+                          cur
+                        )}
+                      </strong>
+                    </div>
+                  ))}
                 </div>
               )}
 

@@ -157,6 +157,8 @@ body {
   border-radius: var(--radius);
   padding: 16px;
   margin-bottom: 12px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .hero-card {
@@ -165,6 +167,8 @@ body {
   border-radius: 20px;
   padding: 20px;
   margin-bottom: 14px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .hero-amount {
@@ -318,8 +322,16 @@ body {
     padding: 12px 12px 92px;
   }
 
+  .card {
+    padding: 13px;
+  }
+
+  .hero-card {
+    padding: 16px;
+  }
+
   .hero-amount {
-    font-size: 26px;
+    font-size: 25px;
   }
 
   .modal-sheet .grid-2 {
@@ -384,6 +396,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .text-muted {

@@ -11,9 +11,18 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
+const DEFAULT_LOCAL_USER: AppUser = {
+  id: 'local-default-user',
+  email: 'local@tripxpense.app',
+  displayName: 'Owner',
+  defaultCurrency: 'INR',
+  isFirebaseBacked: false,
+  createdAt: 0,
+  updatedAt: 0,
+};
+
 export const App: React.FC = () => {
-  const [user, setUser] = useState<AppUser | null>(null);
-  const [booting, setBooting] = useState(true);
+  const [user, setUser] = useState<AppUser>(DEFAULT_LOCAL_USER);
   const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null);
   const [isAdminUnlocked, setIsAdminUnlocked] = useState<boolean>(false);
   const [forceViewLink, setForceViewLink] = useState<boolean>(() => {
@@ -29,25 +38,22 @@ export const App: React.FC = () => {
   useEffect(() => {
     const boot = async () => {
       const db = await getDb();
-      await TripRepository.cleanupLegacyLocalTraveler();
-      const users = await db.getAll('users');
+      const [users, settings] = await Promise.all([
+        db.getAll('users'),
+        TripRepository.getSettings(),
+      ]);
+
       if (users.length > 0) {
         setUser(users[0]);
       } else {
         const now = Date.now();
-        const defaultUser: AppUser = {
-          id: 'local-default-user',
-          email: 'local@tripxpense.app',
-          displayName: 'Owner',
-          defaultCurrency: 'INR',
-          isFirebaseBacked: false,
+        await TripRepository.saveUser({
+          ...DEFAULT_LOCAL_USER,
           createdAt: now,
           updatedAt: now,
-        };
-        await TripRepository.saveUser(defaultUser);
-        setUser(defaultUser);
+        });
       }
-      const settings = await TripRepository.getSettings();
+
       const resolvedTheme =
         settings.theme === 'dark' ||
         (settings.theme === 'system' &&
@@ -70,13 +76,14 @@ export const App: React.FC = () => {
         }
       }
 
-      setBooting(false);
+      void TripRepository.cleanupLegacyLocalTraveler();
       if (navigator.onLine) {
-        await syncPendingQueue(true);
-        if (deepLinkTripId) {
-          const t = await db.get('trips', deepLinkTripId);
-          if (t && !t.isDeleted) setSelectedTrip(t);
-        }
+        void syncPendingQueue(true).then(async () => {
+          if (deepLinkTripId) {
+            const t = await db.get('trips', deepLinkTripId);
+            if (t && !t.isDeleted) setSelectedTrip(t);
+          }
+        });
       }
     };
     void boot();
@@ -114,14 +121,6 @@ export const App: React.FC = () => {
     await installPrompt.userChoice;
     setInstallPrompt(null);
   };
-
-  if (booting || !user) {
-    return (
-      <div className="app-shell" style={{ justifyContent: 'center', alignItems: 'center' }}>
-        <p>Loading Trip Xpense...</p>
-      </div>
-    );
-  }
 
   const isReadOnly = forceViewLink || !isAdminUnlocked;
 

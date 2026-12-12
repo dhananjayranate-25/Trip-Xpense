@@ -84,7 +84,11 @@ export const TripDashboardView: React.FC<{
   isReadOnly?: boolean;
   onBack: () => void;
 }> = ({ tripId, initialTrip, userId, isReadOnly = false, onBack }) => {
-  const [tab, setTab] = useState<'overview' | 'expenses' | 'funds' | 'settlements' | 'analytics'>('overview');
+  const [tab, setTab] = useState<'overview' | 'expenses' | 'funds' | 'settlements' | 'analytics'>(() => {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t === 'expenses' || t === 'funds' || t === 'settlements' || t === 'analytics') return t;
+    return 'overview';
+  });
   const [trip, setTrip] = useState<Trip | null>(initialTrip ?? null);
   const [members, setMembers] = useState<TripMember[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -96,7 +100,18 @@ export const TripDashboardView: React.FC<{
   const [receipts, setReceipts] = useState<ReceiptRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
 
-  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(() => {
+    return new URLSearchParams(window.location.search).get('member');
+  });
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    params.set('trip', tripId);
+    params.set('tab', tab);
+    if (selectedMemberId) params.set('member', selectedMemberId);
+    else params.delete('member');
+    window.history.replaceState(null, '', `?${params.toString()}`);
+  }, [tripId, tab, selectedMemberId]);
   const [expenseSearch, setExpenseSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<ExpenseCategory | 'all'>('all');
   const [memberFilter, setMemberFilter] = useState<string>('all');

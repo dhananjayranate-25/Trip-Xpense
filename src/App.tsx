@@ -63,16 +63,20 @@ export const App: React.FC = () => {
       setForceViewLink(linkViewOnly);
       setIsAdminUnlocked(linkViewOnly ? false : Boolean(settings.isAdminUnlocked));
 
+      if (deepLinkTripId) {
+        const localTrip = await db.get('trips', deepLinkTripId);
+        if (localTrip && !localTrip.isDeleted) {
+          setSelectedTrip(localTrip);
+        }
+      }
+
       setBooting(false);
       if (navigator.onLine) {
-        const res = await syncPendingQueue(true);
-        if (deepLinkTripId && res.syncedCount >= 0) {
+        await syncPendingQueue(true);
+        if (deepLinkTripId) {
           const t = await db.get('trips', deepLinkTripId);
           if (t && !t.isDeleted) setSelectedTrip(t);
         }
-      } else if (deepLinkTripId) {
-        const t = await db.get('trips', deepLinkTripId);
-        if (t && !t.isDeleted) setSelectedTrip(t);
       }
     };
     void boot();
@@ -150,6 +154,23 @@ export const App: React.FC = () => {
     await TripRepository.saveSettings({ isAdminUnlocked: false });
   };
 
+  const openTrip = (trip: Trip) => {
+    setSelectedTrip(trip);
+    const params = new URLSearchParams(window.location.search);
+    params.set('trip', trip.id);
+    window.history.replaceState(null, '', `?${params.toString()}`);
+  };
+
+  const closeTrip = () => {
+    setSelectedTrip(null);
+    const params = new URLSearchParams(window.location.search);
+    params.delete('trip');
+    params.delete('tab');
+    params.delete('member');
+    const qs = params.toString();
+    window.history.replaceState(null, '', qs ? `?${qs}` : window.location.pathname);
+  };
+
   if (selectedTrip) {
     return (
       <TripDashboardView
@@ -157,7 +178,7 @@ export const App: React.FC = () => {
         initialTrip={selectedTrip}
         userId={user.id}
         isReadOnly={isReadOnly}
-        onBack={() => setSelectedTrip(null)}
+        onBack={closeTrip}
       />
     );
   }
@@ -172,7 +193,7 @@ export const App: React.FC = () => {
       onAdminLogout={handleAdminLogout}
       onChangeAdminCredentials={handleChangeAdminCredentials}
       onToggleTheme={toggleTheme}
-      onOpenTrip={(trip) => setSelectedTrip(trip)}
+      onOpenTrip={openTrip}
       canInstallPwa={installPrompt !== null}
       onInstallPwa={handleInstallPwa}
     />

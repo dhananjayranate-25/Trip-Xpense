@@ -3,7 +3,13 @@ import { Edit3, MapPin, Navigation, Plus, Trash2, UserMinus, UserPlus } from 'lu
 import { v4 as uuidv4 } from 'uuid';
 import { TripRepository } from '../data/tripRepository';
 import { syncPendingQueue } from '../services/firebaseSync';
-import { computeShortestRoute, formatDuration } from '../services/routePlanner';
+import {
+  cacheSelectedPlace,
+  computeShortestRoute,
+  formatDuration,
+  searchPlaceSuggestions,
+  type PlaceSuggestion,
+} from '../services/routePlanner';
 import type { BudgetPlan, PlannedBudgetItem } from '../types/models';
 import { formatCurrency, parseToPaise, toEditableAmount } from '../utils/currency';
 
@@ -50,6 +56,8 @@ export const BudgetPlannerView: React.FC<{
   const [rPetrolPrice, setRPetrolPrice] = useState('105');
   const [rLoading, setRLoading] = useState(false);
   const [rError, setRError] = useState<string | null>(null);
+  const [startSuggestions, setStartSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [stopSuggestions, setStopSuggestions] = useState<PlaceSuggestion[]>([]);
 
   // Days / Nights Stay & Food calculator
   const [sDays, setSDays] = useState('3');
@@ -71,6 +79,28 @@ export const BudgetPlannerView: React.FC<{
   useEffect(() => {
     void loadPlans();
   }, []);
+
+  useEffect(() => {
+    if (rStart.trim().length < 3) {
+      setStartSuggestions([]);
+      return;
+    }
+    const t = setTimeout(() => {
+      void searchPlaceSuggestions(rStart).then(setStartSuggestions);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [rStart]);
+
+  useEffect(() => {
+    if (rStopInput.trim().length < 3) {
+      setStopSuggestions([]);
+      return;
+    }
+    const t = setTimeout(() => {
+      void searchPlaceSuggestions(rStopInput).then(setStopSuggestions);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [rStopInput]);
 
   const persistPlan = async (plan: BudgetPlan) => {
     await TripRepository.saveBudgetPlan(plan);
@@ -554,6 +584,33 @@ export const BudgetPlannerView: React.FC<{
                       onChange={(e) => setRStart(e.target.value)}
                       placeholder="e.g. Pune"
                     />
+                    {startSuggestions.length > 0 && (
+                      <div
+                        className="card"
+                        style={{ padding: 6, marginTop: -6, marginBottom: 10 }}
+                      >
+                        {startSuggestions.map((sg, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            style={{
+                              width: '100%',
+                              justifyContent: 'flex-start',
+                              border: 'none',
+                              textAlign: 'left',
+                            }}
+                            onClick={() => {
+                              cacheSelectedPlace(sg);
+                              setRStart(sg.label);
+                              setStartSuggestions([]);
+                            }}
+                          >
+                            {sg.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <label className="label">Add Spot to Visit</label>
                     <div style={{ display: 'flex', gap: 6 }}>
                       <input
@@ -570,11 +627,40 @@ export const BudgetPlannerView: React.FC<{
                           if (!rStopInput.trim()) return;
                           setRStops([...rStops, rStopInput.trim()]);
                           setRStopInput('');
+                          setStopSuggestions([]);
                         }}
                       >
                         <Plus size={16} />
                       </button>
                     </div>
+                    {stopSuggestions.length > 0 && (
+                      <div
+                        className="card"
+                        style={{ padding: 6, marginTop: -6, marginBottom: 10 }}
+                      >
+                        {stopSuggestions.map((sg, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            style={{
+                              width: '100%',
+                              justifyContent: 'flex-start',
+                              border: 'none',
+                              textAlign: 'left',
+                            }}
+                            onClick={() => {
+                              cacheSelectedPlace(sg);
+                              setRStops([...rStops, sg.label]);
+                              setRStopInput('');
+                              setStopSuggestions([]);
+                            }}
+                          >
+                            + {sg.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
 
                     {rStops.length > 0 && (
                       <div className="chip-row" style={{ marginBottom: 10 }}>

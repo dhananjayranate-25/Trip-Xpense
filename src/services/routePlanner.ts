@@ -26,7 +26,39 @@ interface GeoPoint {
   lon: number;
 }
 
+export interface PlaceSuggestion {
+  label: string;
+  lat: number;
+  lon: number;
+}
+
 const geoCache = new Map<string, GeoPoint>();
+
+export function cacheSelectedPlace(place: PlaceSuggestion): void {
+  geoCache.set(place.label.trim().toLowerCase(), {
+    label: place.label.trim(),
+    lat: place.lat,
+    lon: place.lon,
+  });
+}
+
+export async function searchPlaceSuggestions(query: string): Promise<PlaceSuggestion[]> {
+  const q = query.trim();
+  if (q.length < 3) return [];
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=in&q=${encodeURIComponent(q)}`;
+    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { lat: string; lon: string; display_name: string }[];
+    return data.map((d) => ({
+      label: d.display_name.split(',').slice(0, 3).join(',').trim(),
+      lat: Number.parseFloat(d.lat),
+      lon: Number.parseFloat(d.lon),
+    }));
+  } catch {
+    return [];
+  }
+}
 
 async function geocodePlace(query: string): Promise<GeoPoint> {
   const key = query.trim().toLowerCase();

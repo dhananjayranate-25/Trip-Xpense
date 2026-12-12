@@ -103,6 +103,28 @@ export const TripRepository = {
     return updated;
   },
 
+  async updateAdminCredentials(newId: string, newPassword: string): Promise<void> {
+    if (!newId.trim()) throw new Error('Admin ID cannot be empty.');
+    if (newPassword.length < 4) throw new Error('Password must be at least 4 characters.');
+    const db = await getDb();
+    const current = await this.getSettings();
+    const updated: AppSettings = {
+      ...current,
+      adminId: newId.trim(),
+      adminPassword: newPassword,
+      updatedAt: nowMs(),
+    };
+    await db.put('settings', updated);
+    await enqueueSync('settings', 'app_settings', 'upsert', {
+      id: 'app_settings',
+      adminId: updated.adminId,
+      adminPassword: updated.adminPassword,
+      defaultCurrency: updated.defaultCurrency,
+      theme: updated.theme,
+      updatedAt: updated.updatedAt,
+    });
+  },
+
   async getTrips(includeDeleted = false): Promise<Trip[]> {
     const db = await getDb();
     const all = await db.getAll('trips');

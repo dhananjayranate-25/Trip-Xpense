@@ -29,7 +29,8 @@ type SyncableStore =
   | 'expense_splits'
   | 'settlements'
   | 'receipts'
-  | 'audit_logs';
+  | 'audit_logs'
+  | 'settings';
 
 const SYNCABLE_STORES = new Set<SyncableStore>([
   'trips',
@@ -42,6 +43,7 @@ const SYNCABLE_STORES = new Set<SyncableStore>([
   'settlements',
   'receipts',
   'audit_logs',
+  'settings',
 ]);
 
 export interface SupabaseSyncResult {

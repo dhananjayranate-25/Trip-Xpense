@@ -122,8 +122,13 @@ export const App: React.FC = () => {
   const isReadOnly = forceViewLink || !isAdminUnlocked;
 
   const handleAdminUnlock = async (id: string, pass: string): Promise<boolean> => {
-    const expectedId = (import.meta.env.VITE_ADMIN_ID as string | undefined) || 'dhanu';
-    const expectedPass = (import.meta.env.VITE_ADMIN_PASSWORD as string | undefined) || 'Trip@123';
+    const settings = await TripRepository.getSettings();
+    const expectedId =
+      settings.adminId || (import.meta.env.VITE_ADMIN_ID as string | undefined) || 'dhanu';
+    const expectedPass =
+      settings.adminPassword ||
+      (import.meta.env.VITE_ADMIN_PASSWORD as string | undefined) ||
+      'Trip@123';
     if (id.trim() === expectedId && pass === expectedPass) {
       setIsAdminUnlocked(true);
       setForceViewLink(false);
@@ -131,6 +136,13 @@ export const App: React.FC = () => {
       return true;
     }
     return false;
+  };
+
+  const handleChangeAdminCredentials = async (newId: string, newPass: string) => {
+    await TripRepository.updateAdminCredentials(newId, newPass);
+    if (navigator.onLine) {
+      void syncPendingQueue(true);
+    }
   };
 
   const handleAdminLogout = async () => {
@@ -158,6 +170,7 @@ export const App: React.FC = () => {
       isReadOnly={isReadOnly}
       onAdminLogin={handleAdminUnlock}
       onAdminLogout={handleAdminLogout}
+      onChangeAdminCredentials={handleChangeAdminCredentials}
       onToggleTheme={toggleTheme}
       onOpenTrip={(trip) => setSelectedTrip(trip)}
       canInstallPwa={installPrompt !== null}

@@ -35,6 +35,7 @@ export const TripsHomeView: React.FC<{
   isReadOnly?: boolean;
   onAdminLogin: (id: string, pass: string) => Promise<boolean>;
   onAdminLogout: () => Promise<void>;
+  onChangeAdminCredentials: (newId: string, newPass: string) => Promise<void>;
   onToggleTheme: () => void;
   onOpenTrip: (trip: Trip) => void;
   canInstallPwa: boolean;
@@ -46,6 +47,7 @@ export const TripsHomeView: React.FC<{
   isReadOnly = true,
   onAdminLogin,
   onAdminLogout,
+  onChangeAdminCredentials,
   onToggleTheme,
   onOpenTrip,
   canInstallPwa,
@@ -67,6 +69,9 @@ export const TripsHomeView: React.FC<{
   const [adminId, setAdminId] = useState('');
   const [adminPass, setAdminPass] = useState('');
   const [adminError, setAdminError] = useState<string | null>(null);
+  const [newAdminId, setNewAdminId] = useState('');
+  const [newAdminPass, setNewAdminPass] = useState('');
+  const [credStatus, setCredStatus] = useState<string | null>(null);
 
   // Form states
   const [name, setName] = useState('');
@@ -586,6 +591,54 @@ export const TripsHomeView: React.FC<{
                   }}
                 />
               </label>
+            )}
+            {!isReadOnly && (
+              <div className="card" style={{ marginBottom: 10 }}>
+                <strong style={{ display: 'block', marginBottom: 8 }}>
+                  Change Admin ID & Password
+                </strong>
+                {credStatus && (
+                  <p className="text-teal" style={{ fontSize: 12, marginTop: 0 }}>
+                    {credStatus}
+                  </p>
+                )}
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setCredStatus(null);
+                    try {
+                      await onChangeAdminCredentials(newAdminId, newAdminPass);
+                      setNewAdminId('');
+                      setNewAdminPass('');
+                      setCredStatus('Admin ID & Password updated!');
+                    } catch (err) {
+                      setCredStatus(err instanceof Error ? err.message : String(err));
+                    }
+                  }}
+                >
+                  <label className="label">New Admin ID</label>
+                  <input
+                    className="field"
+                    value={newAdminId}
+                    onChange={(e) => setNewAdminId(e.target.value)}
+                    placeholder="Enter new Admin ID"
+                    required
+                  />
+                  <label className="label">New Password</label>
+                  <input
+                    className="field"
+                    type="password"
+                    value={newAdminPass}
+                    onChange={(e) => setNewAdminPass(e.target.value)}
+                    placeholder="Minimum 4 characters"
+                    minLength={4}
+                    required
+                  />
+                  <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
+                    Update Admin Credentials
+                  </button>
+                </form>
+              </div>
             )}
             <button
               className="btn btn-primary"

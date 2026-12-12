@@ -361,4 +361,107 @@ describe('FinancialEngine & SettlementOptimizer', () => {
       },
     ]);
   });
+
+  it('handles 5 members where 3 pay (400, 600, 500) and 2 pay 0', () => {
+    const now = 1700000000000;
+    const tripId = 'trip-5';
+    const ids = ['dhanu', 'aditya', 'tejas', 'm4', 'm5'];
+    const members: TripMember[] = ids.map((id, i) => ({
+      id,
+      tripId,
+      fullName: id,
+      role: i === 0 ? 'owner' : 'member',
+      isActive: true,
+      isDeleted: false,
+      syncStatus: 'saved_locally',
+      createdAt: now,
+      updatedAt: now,
+    }));
+
+    const expenses: Expense[] = [
+      {
+        id: 'e1',
+        tripId,
+        title: 'Food',
+        category: 'food',
+        amountPaise: 40000,
+        paidByMemberId: 'dhanu',
+        paymentMethod: 'gpay',
+        paymentSource: 'personal_member',
+        sourceAccountId: 'acct-d',
+        splitMethod: 'equal',
+        expenseDate: now,
+        isDeleted: false,
+        syncStatus: 'saved_locally',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'e2',
+        tripId,
+        title: 'Hotel',
+        category: 'hotel',
+        amountPaise: 60000,
+        paidByMemberId: 'aditya',
+        paymentMethod: 'gpay',
+        paymentSource: 'personal_member',
+        sourceAccountId: 'acct-a',
+        splitMethod: 'equal',
+        expenseDate: now,
+        isDeleted: false,
+        syncStatus: 'saved_locally',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'e3',
+        tripId,
+        title: 'Petrol',
+        category: 'petrol',
+        amountPaise: 50000,
+        paidByMemberId: 'tejas',
+        paymentMethod: 'cash',
+        paymentSource: 'personal_member',
+        sourceAccountId: 'acct-t',
+        splitMethod: 'equal',
+        expenseDate: now,
+        isDeleted: false,
+        syncStatus: 'saved_locally',
+        createdAt: now,
+        updatedAt: now,
+      },
+    ];
+
+    const splits: ExpenseSplit[] = expenses.flatMap((e) =>
+      equalSplit(e.amountPaise, ids).map((s) => ({
+        id: `${e.id}-${s.memberId}`,
+        expenseId: e.id,
+        tripId,
+        memberId: s.memberId,
+        sharePaise: s.sharePaise,
+        isDeleted: false,
+        syncStatus: 'saved_locally' as const,
+        createdAt: now,
+        updatedAt: now,
+      }))
+    );
+
+    const ms = computeMemberSummaries({
+      members,
+      contributions: [],
+      expenses,
+      splits,
+      settlements: [],
+    });
+
+    expect(ms.find((m) => m.memberId === 'dhanu')?.netBalancePaise).toBe(10000);
+    expect(ms.find((m) => m.memberId === 'aditya')?.netBalancePaise).toBe(30000);
+    expect(ms.find((m) => m.memberId === 'tejas')?.netBalancePaise).toBe(20000);
+    expect(ms.find((m) => m.memberId === 'm4')?.netBalancePaise).toBe(-30000);
+    expect(ms.find((m) => m.memberId === 'm5')?.netBalancePaise).toBe(-30000);
+
+    const suggestions = optimizeSettlements(ms);
+    const totalSettled = suggestions.reduce((s, x) => s + x.amountPaise, 0);
+    expect(totalSettled).toBe(60000); // ₹300 + ₹200 + ₹100 = ₹600
+  });
 });

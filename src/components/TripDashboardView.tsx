@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   ChevronRight,
+  Edit3,
   Eye,
   FileDown,
   Handshake,
@@ -108,12 +109,16 @@ export const TripDashboardView: React.FC<{
   const [modalError, setModalError] = useState<string | null>(null);
   const [activeReceipt, setActiveReceipt] = useState<ReceiptRecord | null>(null);
 
-  // Add Member state
+  // Add / Edit Member state
+  const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
   const [mName, setMName] = useState('');
   const [mPhone, setMPhone] = useState('');
   const [mRole, setMRole] = useState<MemberRole>('member');
   const [mInitAmt, setMInitAmt] = useState('0');
   const [mInitMethod, setMInitMethod] = useState<PaymentMethod>('cash');
+
+  // Add / Edit Expense state
+  const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
 
   // Add Contribution state
   const [cMemberId, setCMemberId] = useState('');
@@ -256,6 +261,7 @@ export const TripDashboardView: React.FC<{
 
   const openExpenseModal = () => {
     if (activeMembers.length === 0) return;
+    setEditingExpenseId(null);
     setETitle('');
     setEAmount('');
     setECategory('food');
@@ -265,6 +271,25 @@ export const TripDashboardView: React.FC<{
     setESplitMethod('equal');
     setESelectedMembers(activeMembers.map((m) => m.id));
     setECustomInputs({});
+    setEReceiptFile(null);
+    setModalError(null);
+    setModal('add_expense');
+  };
+
+  const openEditExpenseModal = (exp: Expense) => {
+    setEditingExpenseId(exp.id);
+    setETitle(exp.title);
+    setEAmount(toEditableAmount(exp.amountPaise));
+    setECategory(exp.category);
+    setESource(exp.paymentSource);
+    setEMethod(exp.paymentMethod);
+    setEPaidBy(exp.paidByMemberId ?? activeMembers[0]?.id ?? '');
+    setESplitMethod(exp.splitMethod);
+    const expSplits = splits.filter((s) => s.expenseId === exp.id);
+    setESelectedMembers(expSplits.map((s) => s.memberId));
+    setECustomInputs(
+      Object.fromEntries(expSplits.map((s) => [s.memberId, toEditableAmount(s.sharePaise)]))
+    );
     setEReceiptFile(null);
     setModalError(null);
     setModal('add_expense');
@@ -320,31 +345,47 @@ export const TripDashboardView: React.FC<{
         computedSplits = unequalWeightSplit(totalPaise, map);
       }
 
-      const now = Date.now();
-      const dup = await TripRepository.hasPotentialDuplicateExpense(
-        trip.id,
-        eTitle,
-        totalPaise,
-        now
-      );
-      if (dup && !window.confirm('A similar expense was recently recorded. Save anyway?')) {
-        return;
-      }
+      if (editingExpenseId) {
+        await TripRepository.updateExpense({
+          tripId: trip.id,
+          expenseId: editingExpenseId,
+          title: eTitle,
+          category: eCategory.trim().toLowerCase() || 'other',
+          amountPaise: totalPaise,
+          paymentMethod: eMethod,
+          paymentSource: eSource,
+          paidByMemberId: eSource === 'personal_member' ? ePaidBy : undefined,
+          splitMethod: eSplitMethod,
+          splits: computedSplits,
+          actorUserId: userId,
+        });
+      } else {
+        const now = Date.now();
+        const dup = await TripRepository.hasPotentialDuplicateExpense(
+          trip.id,
+          eTitle,
+          totalPaise,
+          now
+        );
+        if (dup && !window.confirm('A similar expense was recently recorded. Save anyway?')) {
+          return;
+        }
 
-      await TripRepository.addExpense({
-        tripId: trip.id,
-        title: eTitle,
-        category: eCategory.trim().toLowerCase() || 'other',
-        amountPaise: totalPaise,
-        paymentMethod: eMethod,
-        paymentSource: eSource,
-        paidByMemberId: eSource === 'personal_member' ? ePaidBy : undefined,
-        splitMethod: eSplitMethod,
-        splits: computedSplits,
-        expenseDate: now,
-        receiptFile: eReceiptFile ?? undefined,
-        actorUserId: userId,
-      });
+        await TripRepository.addExpense({
+          tripId: trip.id,
+          title: eTitle,
+          category: eCategory.trim().toLowerCase() || 'other',
+          amountPaise: totalPaise,
+          paymentMethod: eMethod,
+          paymentSource: eSource,
+          paidByMemberId: eSource === 'personal_member' ? ePaidBy : undefined,
+          splitMethod: eSplitMethod,
+          splits: computedSplits,
+          expenseDate: now,
+          receiptFile: eReceiptFile ?? undefined,
+          actorUserId: userId,
+        });
+      }
 
       setModal(null);
       await loadBundle();
@@ -602,6 +643,7 @@ export const TripDashboardView: React.FC<{
                   <button
                     className="btn btn-outline btn-sm"
                     onClick={() => {
+                      setEditingMemberId(null);
                       setMName('');
                       setMPhone('');
                       setMRole('member');
@@ -726,6 +768,15 @@ export const TripDashboardView: React.FC<{
                           )}
                           {canEdit && (
                             <button
+                              className="btn btn-sm btn-outline"
+                              title="Edit Expense"
+                              onClick={() => openEditExpenseModal(e)}
+                            >
+                              <Edit3 size={13} />
+                            </button>
+                          )}
+                          {canEdit && (
+                            <button
                               className="btn btn-sm btn-danger"
                               onClick={async () => {
                                 await TripRepository.softDeleteExpense(trip.id, e.id, userId);
@@ -754,6 +805,7 @@ export const TripDashboardView: React.FC<{
                 <button
                   className="btn btn-sm btn-primary"
                   onClick={() => {
+                    setEditingMemberId(null);
                     setMName('');
                     setMPhone('');
                     setMRole('member');
@@ -794,6 +846,23 @@ export const TripDashboardView: React.FC<{
                   style={{ display: 'flex', alignItems: 'center', gap: 6 }}
                   onClick={(e) => e.stopPropagation()}
                 >
+                  {m.isActive && canEdit && (
+                    <button
+                      className="btn btn-sm btn-outline"
+                      title="Edit Member"
+                      onClick={() => {
+                        const raw = members.find((x) => x.id === m.memberId);
+                        setEditingMemberId(m.memberId);
+                        setMName(m.fullName);
+                        setMPhone(raw?.phone ?? '');
+                        setMRole(m.role);
+                        setModalError(null);
+                        setModal('add_member');
+                      }}
+                    >
+                      <Edit3 size={14} />
+                    </button>
+                  )}
                   {m.isActive && canEdit && (
                     <button
                       className="btn btn-sm btn-danger"
@@ -972,23 +1041,34 @@ export const TripDashboardView: React.FC<{
       {modal === 'add_member' && (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0 }}>Add Trip Member</h3>
+            <h3 style={{ marginTop: 0 }}>{editingMemberId ? 'Edit Member' : 'Add Trip Member'}</h3>
             {modalError && <p className="text-error">{modalError}</p>}
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
                 setModalError(null);
                 try {
-                  const initPaise = mInitAmt.trim() ? parseToPaise(mInitAmt) : 0;
-                  await TripRepository.addMember({
-                    tripId: trip.id,
-                    fullName: mName,
-                    phone: mPhone,
-                    role: mRole,
-                    initialContributionPaise: initPaise,
-                    initialPaymentMethod: mInitMethod,
-                    actorUserId: userId,
-                  });
+                  if (editingMemberId) {
+                    await TripRepository.updateMember({
+                      tripId: trip.id,
+                      memberId: editingMemberId,
+                      fullName: mName,
+                      phone: mPhone,
+                      role: mRole,
+                      actorUserId: userId,
+                    });
+                  } else {
+                    const initPaise = mInitAmt.trim() ? parseToPaise(mInitAmt) : 0;
+                    await TripRepository.addMember({
+                      tripId: trip.id,
+                      fullName: mName,
+                      phone: mPhone,
+                      role: mRole,
+                      initialContributionPaise: initPaise,
+                      initialPaymentMethod: mInitMethod,
+                      actorUserId: userId,
+                    });
+                  }
                   setModal(null);
                   await loadBundle();
                 } catch (err) {
@@ -1004,49 +1084,56 @@ export const TripDashboardView: React.FC<{
               <select
                 className="field"
                 value={
-                  (hasOwner && mRole === 'owner') || (hasAdmin && mRole === 'admin')
+                  !editingMemberId &&
+                  ((hasOwner && mRole === 'owner') || (hasAdmin && mRole === 'admin'))
                     ? 'member'
                     : mRole
                 }
                 onChange={(e) => setMRole(e.target.value as MemberRole)}
               >
-                {!hasOwner && <option value="owner">Owner</option>}
-                {!hasAdmin && <option value="admin">Admin</option>}
+                {(!hasOwner || (editingMemberId && mRole === 'owner')) && (
+                  <option value="owner">Owner</option>
+                )}
+                {(!hasAdmin || (editingMemberId && mRole === 'admin')) && (
+                  <option value="admin">Admin</option>
+                )}
                 <option value="member">Member</option>
                 <option value="viewer">Viewer</option>
               </select>
-              <div className="grid-2">
-                <div>
-                  <label className="label">Initial Contribution</label>
-                  <input
-                    className="field"
-                    type="number"
-                    step="0.01"
-                    value={mInitAmt}
-                    onChange={(e) => setMInitAmt(e.target.value)}
-                  />
+              {!editingMemberId && (
+                <div className="grid-2">
+                  <div>
+                    <label className="label">Initial Contribution</label>
+                    <input
+                      className="field"
+                      type="number"
+                      step="0.01"
+                      value={mInitAmt}
+                      onChange={(e) => setMInitAmt(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="label">Payment Method</label>
+                    <select
+                      className="field"
+                      value={mInitMethod}
+                      onChange={(e) => setMInitMethod(e.target.value as PaymentMethod)}
+                    >
+                      {PAYMENT_METHODS.map((pm) => (
+                        <option key={pm.value} value={pm.value}>
+                          {pm.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-                <div>
-                  <label className="label">Payment Method</label>
-                  <select
-                    className="field"
-                    value={mInitMethod}
-                    onChange={(e) => setMInitMethod(e.target.value as PaymentMethod)}
-                  >
-                    {PAYMENT_METHODS.map((pm) => (
-                      <option key={pm.value} value={pm.value}>
-                        {pm.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+              )}
               <div className="row-between">
                 <button type="button" className="btn btn-outline" onClick={() => setModal(null)}>
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary">
-                  Add Member
+                  {editingMemberId ? 'Save Changes' : 'Add Member'}
                 </button>
               </div>
             </form>
@@ -1194,7 +1281,7 @@ export const TripDashboardView: React.FC<{
       {modal === 'add_expense' && (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0 }}>Add Expense</h3>
+            <h3 style={{ marginTop: 0 }}>{editingExpenseId ? 'Edit Expense' : 'Add Expense'}</h3>
             {modalError && <p className="text-error">{modalError}</p>}
             <form onSubmit={handleSaveExpense}>
               <label className="label">Expense Title *</label>

@@ -434,6 +434,47 @@ export const TripRepository = {
     await enqueueSync('trip_members', memberId, 'upsert', { ...updated }, tripId);
   },
 
+  async updateMember(params: {
+    tripId: string;
+    memberId: string;
+    fullName: string;
+    phone?: string;
+    role: MemberRole;
+    actorUserId: string;
+  }): Promise<void> {
+    if (!params.fullName.trim()) throw new Error('Member name is required.');
+    const db = await getDb();
+    const m = await db.get('trip_members', params.memberId);
+    if (!m || m.isDeleted) throw new Error('Member not found.');
+
+    if (params.role !== m.role && (params.role === 'owner' || params.role === 'admin')) {
+      const all = await db.getAllFromIndex('trip_members', 'by-trip', params.tripId);
+      const conflict = all.some(
+        (x) => !x.isDeleted && x.isActive && x.id !== m.id && x.role === params.role
+      );
+      if (conflict) throw new Error(`This trip already has a ${params.role}.`);
+    }
+
+    const updated: TripMember = {
+      ...m,
+      fullName: params.fullName.trim(),
+      phone: params.phone?.trim(),
+      role: params.role,
+      syncStatus: 'sync_pending',
+      updatedAt: nowMs(),
+    };
+    await db.put('trip_members', updated);
+    await logAudit(
+      params.tripId,
+      'member',
+      m.id,
+      'update',
+      params.actorUserId,
+      `Renamed/updated member "${m.fullName}" -> "${updated.fullName}" (${updated.role})`
+    );
+    await enqueueSync('trip_members', m.id, 'upsert', { ...updated }, params.tripId);
+  },
+
   async setMemberRole(tripId: string, memberId: string, role: MemberRole, actorUserId: string): Promise<void> {
     const db = await getDb();
     const m = await db.get('trip_members', memberId);
@@ -936,6 +977,136 @@ export const TripRepository = {
       'restore',
       actorUserId,
       `Restored expense "${exp.title}"`
+    );
+  },
+
+  async updateExpense(params: {
+    tripId: string;
+    expenseId: string;
+    title: string;
+    category: ExpenseCategory;
+    amountPaise: number;
+    paymentMethod: PaymentMethod;
+    paymentSource: PaymentSource;
+    paidByMemberId?: string;
+    splitMethod: SplitMethod;
+    splits: SplitAllocation[];
+    actorUserId: string;
+  }): Promise<void> {
+    if (!params.title.trim()) throw new Error('Expense title is required.');
+    if (params.amountPaise <= 0) throw new Error('Expense amount must be greater than zero.');
+    const splitSum = params.splits.reduce((s, e) => s + e.sharePaise, 0);
+    if (splitSum !== params.amountPaise) {
+      throw new Error(`Split total (${splitSum}) does not match expense (${params.amountPaise}).`);
+    }
+
+    const db = await getDb();
+    const oldExp = await db.get('expenses', params.expenseId);
+    if (!oldExp || oldExp.isDeleted) throw new Error('Expense not found.');
+
+    const accounts = await db.getAllFromIndex('accounts', 'by-trip', params.tripId);
+    let newAcct: Account | undefined;
+    if (params.paymentSource === 'common_fund') {
+      const type = params.paymentMethod === 'cash' ? 'common_cash' : 'common_online';
+      newAcct = accounts.find((a) => !a.isDeleted && a.accountType === type);
+    } else {
+      const type = params.paymentMethod === 'cash' ? 'member_cash' : 'member_online';
+      newAcct = accounts.find(
+        (a) => !a.isDeleted && a.accountType === type && a.memberId === params.paidByMemberId
+      );
+    }
+    if (!newAcct) throw new Error('Target account not found.');
+
+    const now = nowMs();
+
+    const oldAcct = await db.get('accounts', oldExp.sourceAccountId);
+    if (oldAcct) {
+      const reversed: Account = {
+        ...oldAcct,
+        balancePaise: oldAcct.balancePaise + oldExp.amountPaise,
+        syncStatus: 'sync_pending',
+        updatedAt: now,
+      };
+      await db.put('accounts', reversed);
+      await enqueueSync('accounts', reversed.id, 'upsert', { ...reversed }, params.tripId);
+    }
+
+    const freshNewAcct = (await db.get('accounts', newAcct.id)) ?? newAcct;
+    const updNewAcct: Account = {
+      ...freshNewAcct,
+      balancePaise: freshNewAcct.balancePaise - params.amountPaise,
+      syncStatus: 'sync_pending',
+      updatedAt: now,
+    };
+    await db.put('accounts', updNewAcct);
+    await enqueueSync('accounts', updNewAcct.id, 'upsert', { ...updNewAcct }, params.tripId);
+
+    const oldSplits = await db.getAllFromIndex('expense_splits', 'by-expense', oldExp.id);
+    for (const s of oldSplits) {
+      const delSplit: ExpenseSplit = { ...s, isDeleted: true, syncStatus: 'sync_pending', updatedAt: now };
+      await db.put('expense_splits', delSplit);
+      await enqueueSync('expense_splits', delSplit.id, 'upsert', { ...delSplit }, params.tripId);
+    }
+
+    for (const sp of params.splits) {
+      const sr: ExpenseSplit = {
+        id: uuidv4(),
+        expenseId: oldExp.id,
+        tripId: params.tripId,
+        memberId: sp.memberId,
+        sharePaise: sp.sharePaise,
+        percentageBps: sp.percentageBps,
+        weight: sp.weight,
+        isDeleted: false,
+        syncStatus: 'sync_pending',
+        createdAt: now,
+        updatedAt: now,
+      };
+      await db.put('expense_splits', sr);
+      await enqueueSync('expense_splits', sr.id, 'upsert', { ...sr }, params.tripId);
+    }
+
+    const txs = await db.getAllFromIndex('account_transactions', 'by-trip', params.tripId);
+    for (const tx of txs) {
+      if (tx.referenceId === oldExp.id && !tx.isDeleted) {
+        const updTx: AccountTransaction = {
+          ...tx,
+          sourceAccountId: updNewAcct.id,
+          memberId: params.paidByMemberId,
+          amountPaise: params.amountPaise,
+          paymentMethod: params.paymentMethod,
+          description: params.title.trim(),
+          syncStatus: 'sync_pending',
+          updatedAt: now,
+        };
+        await db.put('account_transactions', updTx);
+        await enqueueSync('account_transactions', updTx.id, 'upsert', { ...updTx }, params.tripId);
+      }
+    }
+
+    const updatedExp: Expense = {
+      ...oldExp,
+      title: params.title.trim(),
+      category: params.category,
+      amountPaise: params.amountPaise,
+      paidByMemberId: params.paidByMemberId,
+      paymentMethod: params.paymentMethod,
+      paymentSource: params.paymentSource,
+      sourceAccountId: updNewAcct.id,
+      splitMethod: params.splitMethod,
+      syncStatus: 'sync_pending',
+      updatedAt: now,
+    };
+    await db.put('expenses', updatedExp);
+    await enqueueSync('expenses', updatedExp.id, 'upsert', { ...updatedExp }, params.tripId);
+
+    await logAudit(
+      params.tripId,
+      'expense',
+      updatedExp.id,
+      'update',
+      params.actorUserId,
+      `Edited expense "${oldExp.title}" (${oldExp.amountPaise} paise) -> "${updatedExp.title}" (${updatedExp.amountPaise} paise)`
     );
   },
 

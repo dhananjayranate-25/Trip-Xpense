@@ -1,0 +1,116 @@
+import React, { useEffect, useState } from 'react';
+import { AuthView } from './components/AuthView';
+import { TripDashboardView } from './components/TripDashboardView';
+import { TripsHomeView } from './components/TripsHomeView';
+import { TripRepository } from './data/tripRepository';
+import { getDb } from './db/indexedDb';
+import { firebaseSignOut } from './services/firebaseSync';
+import type { AppUser } from './types/models';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+export const App: React.FC = () => {
+  const [user, setUser] = useState<AppUser | null>(null);
+  const [booting, setBooting] = useState(true);
+  const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+
+  useEffect(() => {
+    const boot = async () => {
+      const db = await getDb();
+      await TripRepository.cleanupLegacyLocalTraveler();
+      const users = await db.getAll('users');
+      if (users.length > 0) {
+        setUser(users[0]);
+      }
+      const settings = await TripRepository.getSettings();
+      const resolvedTheme =
+        settings.theme === 'dark' ||
+        (settings.theme === 'system' &&
+          window.matchMedia('(prefers-color-scheme: dark)').matches)
+          ? 'dark'
+          : 'light';
+      setTheme(resolvedTheme);
+      document.documentElement.setAttribute('data-theme', resolvedTheme);
+      setBooting(false);
+    };
+    void boot();
+
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+    };
+  }, []);
+
+  const toggleTheme = async () => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    document.documentElement.setAttribute('data-theme', next);
+    await TripRepository.saveSettings({ theme: next });
+  };
+
+  const handleInstallPwa = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    await installPrompt.userChoice;
+    setInstallPrompt(null);
+  };
+
+  if (booting) {
+    return (
+      <div className="app-shell" style={{ justifyContent: 'center', alignItems: 'center' }}>
+        <p>Loading Trip Xpense...</p>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthView onSignedIn={(u) => setUser(u)} />;
+  }
+
+  if (selectedTripId) {
+    return (
+      <TripDashboardView
+        tripId={selectedTripId}
+        userId={user.id}
+        onBack={() => setSelectedTripId(null)}
+      />
+    );
+  }
+
+  return (
+    <TripsHomeView
+      user={user}
+      isOnline={isOnline}
+      theme={theme}
+      onToggleTheme={toggleTheme}
+      onOpenTrip={(id) => setSelectedTripId(id)}
+      onLogout={async () => {
+        await firebaseSignOut();
+        const db = await getDb();
+        await db.clear('users');
+        setUser(null);
+      }}
+      canInstallPwa={installPrompt !== null}
+      onInstallPwa={handleInstallPwa}
+    />
+  );
+};

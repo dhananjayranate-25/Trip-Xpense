@@ -1,0 +1,1360 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowLeftRight,
+  ChevronRight,
+  FileDown,
+  Handshake,
+  Plus,
+  Receipt,
+  Share2,
+  Trash2,
+  UserMinus,
+  UserPlus,
+} from 'lucide-react';
+import { TripRepository } from '../data/tripRepository';
+import {
+  computeMemberSummaries,
+  computeTripSummary,
+  optimizeSettlements,
+} from '../domain/financialEngine';
+import {
+  customSplit,
+  equalSplit,
+  percentageSplit,
+  unequalWeightSplit,
+  type SplitAllocation,
+} from '../domain/splitCalculator';
+import { exportCompleteTripPdf } from '../services/pdfReports';
+import type {
+  Account,
+  AccountTransaction,
+  AuditLog,
+  Contribution,
+  Expense,
+  ExpenseCategory,
+  ExpenseSplit,
+  MemberRole,
+  PaymentMethod,
+  PaymentSource,
+  ReceiptRecord,
+  Settlement,
+  SplitMethod,
+  Trip,
+  TripMember,
+  TripStatus,
+} from '../types/models';
+import { formatCurrency, parseToPaise, toEditableAmount } from '../utils/currency';
+import { CategoryDonutChart } from './Charts';
+import { MemberDashboardView } from './MemberDashboardView';
+
+const CATEGORIES: ExpenseCategory[] = [
+  'hotel',
+  'food',
+  'petrol',
+  'auto',
+  'bus',
+  'train',
+  'flight',
+  'shopping',
+  'activities',
+  'tickets',
+  'parking',
+  'medical',
+  'other',
+];
+
+const PAYMENT_METHODS: { value: PaymentMethod; label: string }[] = [
+  { value: 'cash', label: 'Cash' },
+  { value: 'gpay', label: 'Google Pay' },
+  { value: 'phonepe', label: 'PhonePe' },
+  { value: 'paytm', label: 'Paytm' },
+  { value: 'bank_transfer', label: 'Bank Transfer' },
+  { value: 'card', label: 'Card' },
+  { value: 'other', label: 'Other' },
+];
+
+export const TripDashboardView: React.FC<{
+  tripId: string;
+  userId: string;
+  onBack: () => void;
+}> = ({ tripId, userId, onBack }) => {
+  const [tab, setTab] = useState<'overview' | 'expenses' | 'funds' | 'settlements' | 'analytics'>('overview');
+  const [trip, setTrip] = useState<Trip | null>(null);
+  const [members, setMembers] = useState<TripMember[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [contributions, setContributions] = useState<Contribution[]>([]);
+  const [transactions, setTransactions] = useState<AccountTransaction[]>([]);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [splits, setSplits] = useState<ExpenseSplit[]>([]);
+  const [settlements, setSettlements] = useState<Settlement[]>([]);
+  const [receipts, setReceipts] = useState<ReceiptRecord[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
+  const [expenseSearch, setExpenseSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<ExpenseCategory | 'all'>('all');
+  const [memberFilter, setMemberFilter] = useState<string>('all');
+  const [deletedExpenseUndo, setDeletedExpenseUndo] = useState<Expense | null>(null);
+
+  // Modals
+  const [modal, setModal] = useState<
+    null | 'add_member' | 'add_contrib' | 'transfer' | 'add_expense' | 'settle' | 'receipt'
+  >(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [activeReceipt, setActiveReceipt] = useState<ReceiptRecord | null>(null);
+
+  // Add Member state
+  const [mName, setMName] = useState('');
+  const [mPhone, setMPhone] = useState('');
+  const [mRole, setMRole] = useState<MemberRole>('member');
+  const [mInitAmt, setMInitAmt] = useState('0');
+  const [mInitMethod, setMInitMethod] = useState<PaymentMethod>('cash');
+
+  // Add Contribution state
+  const [cMemberId, setCMemberId] = useState('');
+  const [cAmount, setCAmount] = useState('');
+  const [cMethod, setCMethod] = useState<PaymentMethod>('gpay');
+  const [cDesc, setCDesc] = useState('Extra Contribution');
+
+  // Transfer state
+  const [tCashToOnline, setTCashToOnline] = useState(true);
+  const [tAmount, setTAmount] = useState('');
+  const [tDesc, setTDesc] = useState('');
+
+  // Add Expense state
+  const [eTitle, setETitle] = useState('');
+  const [eAmount, setEAmount] = useState('');
+  const [eCategory, setECategory] = useState<ExpenseCategory>('food');
+  const [eSource, setESource] = useState<PaymentSource>('common_fund');
+  const [eMethod, setEMethod] = useState<PaymentMethod>('cash');
+  const [ePaidBy, setEPaidBy] = useState('');
+  const [eSplitMethod, setESplitMethod] = useState<SplitMethod>('equal');
+  const [eSelectedMembers, setESelectedMembers] = useState<string[]>([]);
+  const [eCustomInputs, setECustomInputs] = useState<Record<string, string>>({});
+  const [eReceiptFile, setEReceiptFile] = useState<{
+    fileName: string;
+    mimeType: string;
+    dataBlob: Blob;
+    dataUrl: string;
+  } | null>(null);
+
+  // Settle state
+  const [sFromId, setSFromId] = useState('');
+  const [sToId, setSToId] = useState('');
+  const [sAmount, setSAmount] = useState('');
+  const [sMethod, setSMethod] = useState<PaymentMethod>('gpay');
+
+  const loadBundle = async () => {
+    const b = await TripRepository.getTripBundle(tripId);
+    setTrip(b.trip ?? null);
+    setMembers(b.members);
+    setAccounts(b.accounts);
+    setContributions(b.contributions);
+    setTransactions(b.transactions);
+    setExpenses(b.expenses);
+    setSplits(b.splits);
+    setSettlements(b.settlements);
+    setReceipts(b.receipts);
+    setAuditLogs(b.auditLogs);
+  };
+
+  useEffect(() => {
+    void loadBundle();
+  }, [tripId]);
+
+  if (!trip) {
+    return (
+      <div className="app-shell">
+        <header className="top-bar">
+          <button className="icon-btn" onClick={onBack}>
+            <ArrowLeft size={20} />
+          </button>
+          <h1>Loading trip...</h1>
+        </header>
+      </div>
+    );
+  }
+
+  const activeMembers = members.filter((m) => m.isActive);
+  const hasOwner = activeMembers.some((m) => m.role === 'owner');
+  const hasAdmin = activeMembers.some((m) => m.role === 'admin');
+  const memberSummaries = computeMemberSummaries({
+    members,
+    contributions,
+    expenses,
+    splits,
+    settlements,
+  });
+  const summary = computeTripSummary({
+    contributions,
+    expenses,
+    accounts,
+    transactions,
+    memberSummaries,
+  });
+  const suggestions = optimizeSettlements(memberSummaries);
+  const memberNameById = Object.fromEntries(members.map((m) => [m.id, m.fullName]));
+  const receiptById = Object.fromEntries(receipts.map((r) => [r.id, r]));
+
+  if (selectedMemberId) {
+    const ms = memberSummaries.find((m) => m.memberId === selectedMemberId);
+    if (ms) {
+      return (
+        <MemberDashboardView
+          trip={trip}
+          member={ms}
+          contributions={contributions}
+          expenses={expenses}
+          splits={splits}
+          onBack={() => setSelectedMemberId(null)}
+        />
+      );
+    }
+  }
+
+  const usedCategories = Array.from(
+    new Set([...CATEGORIES, ...expenses.map((e) => e.category.toLowerCase())])
+  );
+  const cur = trip.currency;
+  const budgetRatio =
+    trip.budgetPaise && trip.budgetPaise > 0
+      ? Math.min(1.5, summary.totalExpensesPaise / trip.budgetPaise)
+      : null;
+
+  const filteredExpenses = expenses.filter((e) => {
+    if (categoryFilter !== 'all' && e.category !== categoryFilter) return false;
+    if (memberFilter !== 'all' && e.paidByMemberId !== memberFilter) return false;
+    if (expenseSearch.trim() && !e.title.toLowerCase().includes(expenseSearch.toLowerCase())) {
+      return false;
+    }
+    return true;
+  });
+
+  const openExpenseModal = () => {
+    if (activeMembers.length === 0) return;
+    setETitle('');
+    setEAmount('');
+    setECategory('food');
+    setESource('common_fund');
+    setEMethod('cash');
+    setEPaidBy(activeMembers[0].id);
+    setESplitMethod('equal');
+    setESelectedMembers(activeMembers.map((m) => m.id));
+    setECustomInputs({});
+    setEReceiptFile(null);
+    setModalError(null);
+    setModal('add_expense');
+  };
+
+  const handleReceiptPick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      setEReceiptFile({
+        fileName: file.name,
+        mimeType: file.type || 'image/jpeg',
+        dataBlob: file,
+        dataUrl: String(reader.result),
+      });
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveExpense = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    setModalError(null);
+    try {
+      const totalPaise = parseToPaise(eAmount);
+      let computedSplits: SplitAllocation[];
+      if (eSplitMethod === 'equal') {
+        computedSplits = equalSplit(
+          totalPaise,
+          activeMembers.map((m) => m.id)
+        );
+      } else if (eSplitMethod === 'selected_members') {
+        computedSplits = equalSplit(totalPaise, eSelectedMembers);
+      } else if (eSplitMethod === 'custom') {
+        const map: Record<string, number> = {};
+        for (const m of activeMembers) {
+          const val = eCustomInputs[m.id]?.trim();
+          map[m.id] = val ? parseToPaise(val) : 0;
+        }
+        computedSplits = customSplit(totalPaise, map);
+      } else if (eSplitMethod === 'percentage') {
+        const map: Record<string, number> = {};
+        for (const m of activeMembers) {
+          const pct = Number.parseFloat(eCustomInputs[m.id] || '0');
+          map[m.id] = Math.round(pct * 100);
+        }
+        computedSplits = percentageSplit(totalPaise, map);
+      } else {
+        const map: Record<string, number> = {};
+        for (const m of activeMembers) {
+          map[m.id] = Number.parseInt(eCustomInputs[m.id] || '0', 10) || 0;
+        }
+        computedSplits = unequalWeightSplit(totalPaise, map);
+      }
+
+      const now = Date.now();
+      const dup = await TripRepository.hasPotentialDuplicateExpense(
+        trip.id,
+        eTitle,
+        totalPaise,
+        now
+      );
+      if (dup && !window.confirm('A similar expense was recently recorded. Save anyway?')) {
+        return;
+      }
+
+      await TripRepository.addExpense({
+        tripId: trip.id,
+        title: eTitle,
+        category: eCategory.trim().toLowerCase() || 'other',
+        amountPaise: totalPaise,
+        paymentMethod: eMethod,
+        paymentSource: eSource,
+        paidByMemberId: eSource === 'personal_member' ? ePaidBy : undefined,
+        splitMethod: eSplitMethod,
+        splits: computedSplits,
+        expenseDate: now,
+        receiptFile: eReceiptFile ?? undefined,
+        actorUserId: userId,
+      });
+
+      setModal(null);
+      await loadBundle();
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return (
+    <div className="app-shell">
+      <header className="top-bar">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          <button className="icon-btn" onClick={onBack} aria-label="Back">
+            <ArrowLeft size={20} />
+          </button>
+          <div className="top-bar-title">
+            <h1>{trip.name}</h1>
+            <span>
+              {trip.destination} • {trip.status.toUpperCase()}
+            </span>
+          </div>
+        </div>
+        <div className="top-actions">
+          <select
+            aria-label="Trip Status"
+            value={trip.status}
+            onChange={async (e) => {
+              await TripRepository.updateTrip(
+                trip.id,
+                { status: e.target.value as TripStatus },
+                userId
+              );
+              await loadBundle();
+            }}
+            style={{
+              background: 'rgba(255,255,255,0.14)',
+              color: '#fff',
+              border: 'none',
+              borderRadius: 8,
+              padding: '6px 8px',
+              fontSize: 12,
+            }}
+          >
+            <option value="upcoming" style={{ color: '#000' }}>Upcoming</option>
+            <option value="ongoing" style={{ color: '#000' }}>Ongoing</option>
+            <option value="completed" style={{ color: '#000' }}>Completed</option>
+            <option value="settled" style={{ color: '#000' }}>Settled</option>
+          </select>
+          <button
+            className="icon-btn"
+            title="Download Trip PDF"
+            onClick={() =>
+              exportCompleteTripPdf({
+                trip,
+                summary,
+                members: memberSummaries,
+                contributions,
+                expenses,
+                settlements,
+                suggestions,
+                action: 'download',
+              })
+            }
+          >
+            <FileDown size={19} />
+          </button>
+          <button
+            className="icon-btn"
+            title="Share Trip PDF"
+            onClick={() =>
+              exportCompleteTripPdf({
+                trip,
+                summary,
+                members: memberSummaries,
+                contributions,
+                expenses,
+                settlements,
+                suggestions,
+                action: 'share',
+              })
+            }
+          >
+            <Share2 size={19} />
+          </button>
+        </div>
+      </header>
+
+      <nav className="tabs">
+        {(
+          [
+            ['overview', 'Overview'],
+            ['expenses', 'Expenses'],
+            ['funds', 'Funds & Members'],
+            ['settlements', 'Settlements'],
+            ['analytics', 'Analytics'],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            className={`tab-btn ${tab === key ? 'active' : ''}`}
+            onClick={() => setTab(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      {deletedExpenseUndo && (
+        <div className="card" style={{ margin: '10px 16px 0', padding: '10px 14px', fontSize: 13 }}>
+          <div className="row-between">
+            <span>Deleted "{deletedExpenseUndo.title}"</span>
+            <button
+              className="btn btn-sm btn-teal"
+              onClick={async () => {
+                await TripRepository.restoreExpense(trip.id, deletedExpenseUndo.id, userId);
+                setDeletedExpenseUndo(null);
+                await loadBundle();
+              }}
+            >
+              UNDO
+            </button>
+          </div>
+        </div>
+      )}
+
+      <main className="content">
+        {tab === 'overview' && (
+          <>
+            <div className="hero-card">
+              <div className="row-between">
+                <span style={{ fontSize: 13, color: '#CBD5E1' }}>Remaining Group Fund</span>
+                <span
+                  style={{
+                    fontSize: 11,
+                    padding: '3px 8px',
+                    borderRadius: 12,
+                    background: summary.isReconciled
+                      ? 'rgba(22, 163, 74, 0.35)'
+                      : 'rgba(220, 38, 38, 0.35)',
+                  }}
+                >
+                  {summary.isReconciled ? 'Ledger Reconciled' : 'Discrepancy'}
+                </span>
+              </div>
+              <div className="hero-amount">
+                {formatCurrency(summary.remainingGroupFundPaise, cur)}
+              </div>
+              <div className="grid-2">
+                <div className="hero-pill">
+                  <div className="hero-pill-label">Available Cash</div>
+                  <div className="hero-pill-value">
+                    {formatCurrency(summary.availableCommonCashPaise, cur)}
+                  </div>
+                </div>
+                <div className="hero-pill">
+                  <div className="hero-pill-label">Available Online</div>
+                  <div className="hero-pill-value">
+                    {formatCurrency(summary.availableCommonOnlinePaise, cur)}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid-2">
+              <div className="card">
+                <div className="text-muted">Total Contributions</div>
+                <strong className="text-success" style={{ fontSize: 18 }}>
+                  {formatCurrency(summary.totalContributionsPaise, cur)}
+                </strong>
+              </div>
+              <div className="card">
+                <div className="text-muted">Total Expenses</div>
+                <strong style={{ fontSize: 18, color: 'var(--warning)' }}>
+                  {formatCurrency(summary.totalExpensesPaise, cur)}
+                </strong>
+              </div>
+              <div className="card">
+                <div className="text-muted">Pending Settlements</div>
+                <strong style={{ fontSize: 18, color: 'var(--royal)' }}>
+                  {formatCurrency(summary.totalPendingSettlementsPaise, cur)}
+                </strong>
+              </div>
+              <div className="card">
+                <div className="text-muted">Active Members</div>
+                <strong className="text-teal" style={{ fontSize: 18 }}>
+                  {activeMembers.length}
+                </strong>
+              </div>
+            </div>
+
+            {budgetRatio !== null && (
+              <div className="card">
+                <div className="row-between" style={{ marginBottom: 6 }}>
+                  <strong>Budget Alert & Tracking</strong>
+                  <strong className={budgetRatio >= 0.9 ? 'text-error' : 'text-teal'}>
+                    {Math.round(budgetRatio * 100)}% used
+                  </strong>
+                </div>
+                <div
+                  style={{
+                    height: 8,
+                    background: 'var(--border)',
+                    borderRadius: 8,
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${Math.min(100, budgetRatio * 100)}%`,
+                      height: '100%',
+                      background: budgetRatio >= 0.9 ? 'var(--error)' : 'var(--teal)',
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <h3 style={{ margin: '14px 0 8px' }}>Quick Actions</h3>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                className="btn btn-outline btn-sm"
+                onClick={() => {
+                  setMName('');
+                  setMPhone('');
+                  setMRole('member');
+                  setMInitAmt('0');
+                  setMInitMethod('cash');
+                  setModalError(null);
+                  setModal('add_member');
+                }}
+              >
+                <UserPlus size={15} /> Add Member
+              </button>
+              <button
+                className="btn btn-outline btn-sm"
+                onClick={() => {
+                  if (activeMembers.length === 0) return;
+                  setCMemberId(activeMembers[0].id);
+                  setCAmount('');
+                  setCMethod('gpay');
+                  setCDesc('Extra Contribution');
+                  setModalError(null);
+                  setModal('add_contrib');
+                }}
+              >
+                <Plus size={15} /> Add Contribution
+              </button>
+              <button
+                className="btn btn-outline btn-sm"
+                onClick={() => {
+                  setTCashToOnline(true);
+                  setTAmount('');
+                  setTDesc('');
+                  setModalError(null);
+                  setModal('transfer');
+                }}
+              >
+                <ArrowLeftRight size={15} /> Cash ↔ Online
+              </button>
+            </div>
+          </>
+        )}
+
+        {tab === 'expenses' && (
+          <>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                className="field"
+                placeholder="Search expenses..."
+                value={expenseSearch}
+                onChange={(e) => setExpenseSearch(e.target.value)}
+              />
+              <select
+                className="field"
+                style={{ width: 130 }}
+                value={memberFilter}
+                onChange={(e) => setMemberFilter(e.target.value)}
+              >
+                <option value="all">All Members</option>
+                {members.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.fullName}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="chip-row">
+              <button
+                className={`chip ${categoryFilter === 'all' ? 'active' : ''}`}
+                onClick={() => setCategoryFilter('all')}
+              >
+                All
+              </button>
+              {usedCategories.map((c) => (
+                <button
+                  key={c}
+                  className={`chip ${categoryFilter === c ? 'active' : ''}`}
+                  onClick={() => setCategoryFilter(categoryFilter === c ? 'all' : c)}
+                  style={{ textTransform: 'capitalize' }}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+
+            {filteredExpenses.length === 0 ? (
+              <div className="card text-muted">No expenses recorded yet.</div>
+            ) : (
+              filteredExpenses.map((e) => {
+                const payer =
+                  e.paymentSource === 'common_fund'
+                    ? 'Common Fund'
+                    : (memberNameById[e.paidByMemberId ?? ''] ?? 'Member');
+                const expSplits = splits.filter((s) => s.expenseId === e.id);
+                const rec = e.receiptId ? receiptById[e.receiptId] : undefined;
+
+                return (
+                  <div key={e.id} className="card">
+                    <div className="row-between">
+                      <div>
+                        <strong>{e.title}</strong>
+                        <div className="text-muted" style={{ textTransform: 'capitalize' }}>
+                          {e.category} • {payer} ({e.paymentMethod}) • Split: {expSplits.length}
+                        </div>
+                        <div className="text-muted">
+                          {new Date(e.expenseDate).toLocaleString()}
+                        </div>
+                      </div>
+                      <div style={{ textAlign: 'right' }}>
+                        <strong style={{ fontSize: 16 }}>{formatCurrency(e.amountPaise, cur)}</strong>
+                        <div style={{ display: 'flex', gap: 6, marginTop: 6, justifyContent: 'flex-end' }}>
+                          {rec && (
+                            <button
+                              className="btn btn-sm btn-outline"
+                              onClick={() => {
+                                setActiveReceipt(rec);
+                                setModal('receipt');
+                              }}
+                            >
+                              <Receipt size={13} />
+                            </button>
+                          )}
+                          {!trip.isLocked && (
+                            <button
+                              className="btn btn-sm btn-danger"
+                              onClick={async () => {
+                                await TripRepository.softDeleteExpense(trip.id, e.id, userId);
+                                setDeletedExpenseUndo(e);
+                                await loadBundle();
+                              }}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </>
+        )}
+
+        {tab === 'funds' && (
+          <>
+            <div className="row-between" style={{ marginBottom: 8 }}>
+              <h3 style={{ margin: 0 }}>Trip Members</h3>
+              <button
+                className="btn btn-sm btn-primary"
+                onClick={() => {
+                  setMName('');
+                  setMPhone('');
+                  setMRole('member');
+                  setMInitAmt('0');
+                  setMInitMethod('cash');
+                  setModalError(null);
+                  setModal('add_member');
+                }}
+              >
+                <UserPlus size={14} /> Add Member
+              </button>
+            </div>
+            {memberSummaries.map((m) => (
+              <div
+                key={m.memberId}
+                className="card row-between"
+                style={{ cursor: 'pointer' }}
+                onClick={() => setSelectedMemberId(m.memberId)}
+              >
+                <div>
+                  <strong>{m.fullName}</strong>{' '}
+                  <span className="text-muted">({m.role})</span>
+                  <div className="text-muted">
+                    Contributed: {formatCurrency(m.totalContributionPaise, cur)} • Share:{' '}
+                    {formatCurrency(m.totalExpenseSharePaise, cur)} •{' '}
+                    <span
+                      style={{
+                        fontWeight: 700,
+                        color: m.remainingBudgetPaise >= 0 ? 'var(--teal)' : 'var(--error)',
+                      }}
+                    >
+                      Remaining: {formatCurrency(m.remainingBudgetPaise, cur)}
+                    </span>
+                  </div>
+                </div>
+                <div
+                  style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {m.isActive && !trip.isLocked && (
+                    <button
+                      className="btn btn-sm btn-danger"
+                      title="Remove Member (Preserves History)"
+                      onClick={async () => {
+                        await TripRepository.removeMember(trip.id, m.memberId, userId);
+                        await loadBundle();
+                      }}
+                    >
+                      <UserMinus size={14} />
+                    </button>
+                  )}
+                  <ChevronRight size={18} onClick={() => setSelectedMemberId(m.memberId)} />
+                </div>
+              </div>
+            ))}
+
+            <div className="row-between" style={{ margin: '16px 0 8px' }}>
+              <h3 style={{ margin: 0 }}>Account Transaction Ledger</h3>
+              <button
+                className="btn btn-sm btn-outline"
+                onClick={() => {
+                  setTCashToOnline(true);
+                  setTAmount('');
+                  setTDesc('');
+                  setModalError(null);
+                  setModal('transfer');
+                }}
+              >
+                <ArrowLeftRight size={14} /> Transfer
+              </button>
+            </div>
+            {transactions.length === 0 ? (
+              <div className="card text-muted">No ledger transactions yet.</div>
+            ) : (
+              transactions.slice(0, 30).map((tx) => (
+                <div key={tx.id} className="card row-between">
+                  <div>
+                    <strong>{tx.description}</strong>
+                    <div className="text-muted" style={{ textTransform: 'capitalize' }}>
+                      {tx.transactionType.replace('_', ' ')} • {tx.paymentMethod} •{' '}
+                      {new Date(tx.occurredAt).toLocaleDateString()}
+                    </div>
+                  </div>
+                  <strong>{formatCurrency(tx.amountPaise, cur)}</strong>
+                </div>
+              ))
+            )}
+          </>
+        )}
+
+        {tab === 'settlements' && (
+          <>
+            <h3 style={{ margin: '0 0 8px' }}>Optimized Settlement Suggestions</h3>
+            {suggestions.length === 0 ? (
+              <div className="card text-muted">All member balances are settled!</div>
+            ) : (
+              suggestions.map((s, idx) => (
+                <div key={idx} className="card row-between">
+                  <div>
+                    <strong>
+                      {s.fromMemberName} → {s.toMemberName}
+                    </strong>
+                    <div className="text-muted">
+                      Suggested: {formatCurrency(s.amountPaise, cur)}
+                    </div>
+                  </div>
+                  <button
+                    className="btn btn-sm btn-teal"
+                    onClick={() => {
+                      setSFromId(s.fromMemberId);
+                      setSToId(s.toMemberId);
+                      setSAmount(toEditableAmount(s.amountPaise));
+                      setSMethod('gpay');
+                      setModalError(null);
+                      setModal('settle');
+                    }}
+                  >
+                    <Handshake size={14} /> Settle
+                  </button>
+                </div>
+              ))
+            )}
+
+            <h3 style={{ margin: '16px 0 8px' }}>Recorded Settlements</h3>
+            {settlements.length === 0 ? (
+              <div className="card text-muted">No settlements recorded yet.</div>
+            ) : (
+              settlements.map((st) => (
+                <div key={st.id} className="card row-between">
+                  <div>
+                    <strong>
+                      {memberNameById[st.fromMemberId] ?? 'Member'} →{' '}
+                      {memberNameById[st.toMemberId] ?? 'Member'}
+                    </strong>
+                    <div className="text-muted">
+                      {st.paymentMethod} •{' '}
+                      {st.settledAt ? new Date(st.settledAt).toLocaleDateString() : ''}
+                    </div>
+                  </div>
+                  <strong className="text-success">{formatCurrency(st.amountPaise, cur)}</strong>
+                </div>
+              ))
+            )}
+          </>
+        )}
+
+        {tab === 'analytics' && (
+          <>
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Category-wise Expenses</h3>
+              <CategoryDonutChart expenses={expenses} currency={cur} />
+            </div>
+
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Cash vs Online Spending</h3>
+              <div className="row-between">
+                <span>Cash Spending</span>
+                <strong>
+                  {formatCurrency(
+                    expenses
+                      .filter((e) => e.paymentMethod === 'cash')
+                      .reduce((s, e) => s + e.amountPaise, 0),
+                    cur
+                  )}
+                </strong>
+              </div>
+              <div className="row-between" style={{ marginTop: 6 }}>
+                <span>Online Spending</span>
+                <strong>
+                  {formatCurrency(
+                    expenses
+                      .filter((e) => e.paymentMethod !== 'cash')
+                      .reduce((s, e) => s + e.amountPaise, 0),
+                    cur
+                  )}
+                </strong>
+              </div>
+            </div>
+
+            <h3 style={{ margin: '14px 0 8px' }}>Audit History</h3>
+            {auditLogs.slice(0, 20).map((log) => (
+              <div key={log.id} className="card" style={{ padding: '10px 14px' }}>
+                <div style={{ fontSize: 13, fontWeight: 600 }}>{log.summary}</div>
+                <div className="text-muted">{new Date(log.createdAt).toLocaleString()}</div>
+              </div>
+            ))}
+          </>
+        )}
+      </main>
+
+      {!trip.isLocked && (
+        <button className="fab" onClick={openExpenseModal}>
+          <Plus size={18} /> Add Expense
+        </button>
+      )}
+
+      {modal === 'add_member' && (
+        <div className="modal-backdrop" onClick={() => setModal(null)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0 }}>Add Trip Member</h3>
+            {modalError && <p className="text-error">{modalError}</p>}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setModalError(null);
+                try {
+                  const initPaise = mInitAmt.trim() ? parseToPaise(mInitAmt) : 0;
+                  await TripRepository.addMember({
+                    tripId: trip.id,
+                    fullName: mName,
+                    phone: mPhone,
+                    role: mRole,
+                    initialContributionPaise: initPaise,
+                    initialPaymentMethod: mInitMethod,
+                    actorUserId: userId,
+                  });
+                  setModal(null);
+                  await loadBundle();
+                } catch (err) {
+                  setModalError(err instanceof Error ? err.message : String(err));
+                }
+              }}
+            >
+              <label className="label">Full Name *</label>
+              <input className="field" value={mName} onChange={(e) => setMName(e.target.value)} required />
+              <label className="label">Phone (Optional)</label>
+              <input className="field" value={mPhone} onChange={(e) => setMPhone(e.target.value)} />
+              <label className="label">Role</label>
+              <select
+                className="field"
+                value={
+                  (hasOwner && mRole === 'owner') || (hasAdmin && mRole === 'admin')
+                    ? 'member'
+                    : mRole
+                }
+                onChange={(e) => setMRole(e.target.value as MemberRole)}
+              >
+                {!hasOwner && <option value="owner">Owner</option>}
+                {!hasAdmin && <option value="admin">Admin</option>}
+                <option value="member">Member</option>
+                <option value="viewer">Viewer</option>
+              </select>
+              <div className="grid-2">
+                <div>
+                  <label className="label">Initial Contribution</label>
+                  <input
+                    className="field"
+                    type="number"
+                    step="0.01"
+                    value={mInitAmt}
+                    onChange={(e) => setMInitAmt(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="label">Payment Method</label>
+                  <select
+                    className="field"
+                    value={mInitMethod}
+                    onChange={(e) => setMInitMethod(e.target.value as PaymentMethod)}
+                  >
+                    {PAYMENT_METHODS.map((pm) => (
+                      <option key={pm.value} value={pm.value}>
+                        {pm.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="row-between">
+                <button type="button" className="btn btn-outline" onClick={() => setModal(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary">
+                  Add Member
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {modal === 'add_contrib' && (
+        <div className="modal-backdrop" onClick={() => setModal(null)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0 }}>Add Contribution</h3>
+            {modalError && <p className="text-error">{modalError}</p>}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setModalError(null);
+                try {
+                  await TripRepository.addContribution({
+                    tripId: trip.id,
+                    memberId: cMemberId,
+                    amountPaise: parseToPaise(cAmount),
+                    paymentMethod: cMethod,
+                    description: cDesc,
+                    actorUserId: userId,
+                  });
+                  setModal(null);
+                  await loadBundle();
+                } catch (err) {
+                  setModalError(err instanceof Error ? err.message : String(err));
+                }
+              }}
+            >
+              <label className="label">Member</label>
+              <select
+                className="field"
+                value={cMemberId}
+                onChange={(e) => setCMemberId(e.target.value)}
+              >
+                {activeMembers.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.fullName}
+                  </option>
+                ))}
+              </select>
+              <label className="label">Amount *</label>
+              <input
+                className="field"
+                type="number"
+                step="0.01"
+                value={cAmount}
+                onChange={(e) => setCAmount(e.target.value)}
+                required
+              />
+              <label className="label">Payment Method</label>
+              <select
+                className="field"
+                value={cMethod}
+                onChange={(e) => setCMethod(e.target.value as PaymentMethod)}
+              >
+                {PAYMENT_METHODS.map((pm) => (
+                  <option key={pm.value} value={pm.value}>
+                    {pm.label}
+                  </option>
+                ))}
+              </select>
+              <label className="label">Description</label>
+              <input className="field" value={cDesc} onChange={(e) => setCDesc(e.target.value)} />
+              <div className="row-between">
+                <button type="button" className="btn btn-outline" onClick={() => setModal(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary">
+                  Save Contribution
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {modal === 'transfer' && (
+        <div className="modal-backdrop" onClick={() => setModal(null)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0 }}>Internal Account Transfer</h3>
+            {modalError && <p className="text-error">{modalError}</p>}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setModalError(null);
+                try {
+                  await TripRepository.transferBetweenCommonAccounts({
+                    tripId: trip.id,
+                    cashToOnline: tCashToOnline,
+                    amountPaise: parseToPaise(tAmount),
+                    description: tDesc,
+                    actorUserId: userId,
+                  });
+                  setModal(null);
+                  await loadBundle();
+                } catch (err) {
+                  setModalError(err instanceof Error ? err.message : String(err));
+                }
+              }}
+            >
+              <div className="grid-2" style={{ marginBottom: 10 }}>
+                <button
+                  type="button"
+                  className={`btn ${tCashToOnline ? 'btn-primary' : 'btn-outline'}`}
+                  onClick={() => setTCashToOnline(true)}
+                >
+                  Cash → Online
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${!tCashToOnline ? 'btn-primary' : 'btn-outline'}`}
+                  onClick={() => setTCashToOnline(false)}
+                >
+                  Online → Cash
+                </button>
+              </div>
+              <label className="label">Amount *</label>
+              <input
+                className="field"
+                type="number"
+                step="0.01"
+                value={tAmount}
+                onChange={(e) => setTAmount(e.target.value)}
+                required
+              />
+              <label className="label">Notes (Optional)</label>
+              <input className="field" value={tDesc} onChange={(e) => setTDesc(e.target.value)} />
+              <div className="row-between">
+                <button type="button" className="btn btn-outline" onClick={() => setModal(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary">
+                  Transfer Funds
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {modal === 'add_expense' && (
+        <div className="modal-backdrop" onClick={() => setModal(null)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0 }}>Add Expense</h3>
+            {modalError && <p className="text-error">{modalError}</p>}
+            <form onSubmit={handleSaveExpense}>
+              <label className="label">Expense Title *</label>
+              <input
+                className="field"
+                value={eTitle}
+                onChange={(e) => setETitle(e.target.value)}
+                required
+              />
+              <div className="grid-2">
+                <div>
+                  <label className="label">Amount *</label>
+                  <input
+                    className="field"
+                    type="number"
+                    step="0.01"
+                    value={eAmount}
+                    onChange={(e) => setEAmount(e.target.value)}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="label">Category (Select or Type Custom)</label>
+                  <input
+                    className="field"
+                    list="expense-category-list"
+                    value={eCategory}
+                    onChange={(e) => setECategory(e.target.value)}
+                    placeholder="Select or type category"
+                    required
+                  />
+                  <datalist id="expense-category-list">
+                    {CATEGORIES.map((c) => (
+                      <option key={c} value={c.toUpperCase()} />
+                    ))}
+                  </datalist>
+                </div>
+              </div>
+              <div className="grid-2">
+                <div>
+                  <label className="label">Payment Source</label>
+                  <select
+                    className="field"
+                    value={eSource}
+                    onChange={(e) => setESource(e.target.value as PaymentSource)}
+                  >
+                    <option value="common_fund">Common Group Fund</option>
+                    <option value="personal_member">Personal Member</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="label">Payment Method</label>
+                  <select
+                    className="field"
+                    value={eMethod}
+                    onChange={(e) => setEMethod(e.target.value as PaymentMethod)}
+                  >
+                    {PAYMENT_METHODS.map((pm) => (
+                      <option key={pm.value} value={pm.value}>
+                        {pm.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              {eSource === 'personal_member' && (
+                <>
+                  <label className="label">Paid By</label>
+                  <select
+                    className="field"
+                    value={ePaidBy}
+                    onChange={(e) => setEPaidBy(e.target.value)}
+                  >
+                    {activeMembers.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.fullName}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
+              <label className="label">Split Method</label>
+              <select
+                className="field"
+                value={eSplitMethod}
+                onChange={(e) => setESplitMethod(e.target.value as SplitMethod)}
+              >
+                <option value="equal">Equal Split</option>
+                <option value="selected_members">Selected Members</option>
+                <option value="custom">Custom Split</option>
+              </select>
+
+              {eSplitMethod === 'selected_members' && (
+                <div className="chip-row">
+                  {activeMembers.map((m) => {
+                    const checked = eSelectedMembers.includes(m.id);
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`chip ${checked ? 'active' : ''}`}
+                        onClick={() =>
+                          setESelectedMembers(
+                            checked
+                              ? eSelectedMembers.filter((id) => id !== m.id)
+                              : [...eSelectedMembers, m.id]
+                          )
+                        }
+                      >
+                        {m.fullName}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {(eSplitMethod === 'custom' ||
+                eSplitMethod === 'percentage' ||
+                eSplitMethod === 'unequal') &&
+                activeMembers.map((m) => (
+                  <div key={m.id}>
+                    <label className="label">
+                      {m.fullName}{' '}
+                      {eSplitMethod === 'percentage'
+                        ? '(%)'
+                        : eSplitMethod === 'unequal'
+                          ? '(Weight)'
+                          : '(Amount)'}
+                    </label>
+                    <input
+                      className="field"
+                      type="number"
+                      step="0.01"
+                      value={eCustomInputs[m.id] ?? ''}
+                      onChange={(e) =>
+                        setECustomInputs({ ...eCustomInputs, [m.id]: e.target.value })
+                      }
+                    />
+                  </div>
+                ))}
+
+              <label className="label">Attach Receipt Image (Optional)</label>
+              <input
+                className="field"
+                type="file"
+                accept="image/*"
+                onChange={handleReceiptPick}
+              />
+
+              <div className="row-between">
+                <button type="button" className="btn btn-outline" onClick={() => setModal(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary">
+                  Save Expense
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {modal === 'settle' && (
+        <div className="modal-backdrop" onClick={() => setModal(null)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0 }}>
+              Settle: {memberNameById[sFromId]} → {memberNameById[sToId]}
+            </h3>
+            {modalError && <p className="text-error">{modalError}</p>}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setModalError(null);
+                try {
+                  await TripRepository.recordSettlement({
+                    tripId: trip.id,
+                    fromMemberId: sFromId,
+                    toMemberId: sToId,
+                    amountPaise: parseToPaise(sAmount),
+                    paymentMethod: sMethod,
+                    actorUserId: userId,
+                  });
+                  setModal(null);
+                  await loadBundle();
+                } catch (err) {
+                  setModalError(err instanceof Error ? err.message : String(err));
+                }
+              }}
+            >
+              <label className="label">Amount (Full or Partial)</label>
+              <input
+                className="field"
+                type="number"
+                step="0.01"
+                value={sAmount}
+                onChange={(e) => setSAmount(e.target.value)}
+                required
+              />
+              <label className="label">Payment Method</label>
+              <select
+                className="field"
+                value={sMethod}
+                onChange={(e) => setSMethod(e.target.value as PaymentMethod)}
+              >
+                {PAYMENT_METHODS.map((pm) => (
+                  <option key={pm.value} value={pm.value}>
+                    {pm.label}
+                  </option>
+                ))}
+              </select>
+              <div className="row-between">
+                <button type="button" className="btn btn-outline" onClick={() => setModal(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-teal">
+                  Confirm Settlement
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {modal === 'receipt' && activeReceipt && (
+        <div className="modal-backdrop" onClick={() => setModal(null)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0 }}>Cached Receipt ({activeReceipt.fileName})</h3>
+            {activeReceipt.dataUrl && (
+              <img
+                src={activeReceipt.dataUrl}
+                alt={activeReceipt.fileName}
+                style={{ width: '100%', borderRadius: 12, marginBottom: 12 }}
+              />
+            )}
+            <button className="btn btn-primary" style={{ width: '100%' }} onClick={() => setModal(null)}>
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

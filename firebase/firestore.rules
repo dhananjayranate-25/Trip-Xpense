@@ -1,0 +1,77 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isTripMember(tripId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/trips/$(tripId)/trip_members/$(request.auth.uid));
+    }
+
+    function memberRole(tripId) {
+      return get(/databases/$(database)/documents/trips/$(tripId)/trip_members/$(request.auth.uid)).data.role;
+    }
+
+    function canWriteTripData(tripId) {
+      return isTripMember(tripId) &&
+        memberRole(tripId) in ['owner', 'admin', 'member'];
+    }
+
+    function isTripAdmin(tripId) {
+      return isTripMember(tripId) &&
+        memberRole(tripId) in ['owner', 'admin'];
+    }
+
+    match /users/{userId} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /trips/{tripId} {
+      allow read: if isSignedIn() &&
+        (resource.data.createdBy == request.auth.uid || isTripMember(tripId));
+      allow create: if isSignedIn() &&
+        request.resource.data.createdBy == request.auth.uid;
+      allow update: if isTripAdmin(tripId) ||
+        (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow delete: if false; // Enforce soft deletion only
+
+      match /trip_members/{memberId} {
+        allow read: if isTripMember(tripId);
+        allow create, update: if isTripAdmin(tripId);
+        allow delete: if false;
+      }
+
+      match /contributions/{docId} {
+        allow read: if isTripMember(tripId);
+        allow create, update: if canWriteTripData(tripId);
+        allow delete: if false;
+      }
+
+      match /expenses/{docId} {
+        allow read: if isTripMember(tripId);
+        allow create, update: if canWriteTripData(tripId);
+        allow delete: if false;
+      }
+
+      match /expense_splits/{docId} {
+        allow read: if isTripMember(tripId);
+        allow create, update: if canWriteTripData(tripId);
+        allow delete: if false;
+      }
+
+      match /settlements/{docId} {
+        allow read: if isTripMember(tripId);
+        allow create, update: if canWriteTripData(tripId);
+        allow delete: if false;
+      }
+
+      match /audit_logs/{docId} {
+        allow read: if isTripMember(tripId);
+        allow create: if canWriteTripData(tripId);
+        allow update, delete: if false; // Immutable audit logs
+      }
+    }
+  }
+}

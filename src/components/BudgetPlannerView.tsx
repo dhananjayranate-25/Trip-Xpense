@@ -12,6 +12,7 @@ import {
 } from '../services/routePlanner';
 import type { BudgetPlan, PlannedBudgetItem } from '../types/models';
 import { formatCurrency, parseToPaise, toEditableAmount } from '../utils/currency';
+import { RouteMap } from './RouteMap';
 
 const PRESETS = [
   'Petrol',
@@ -755,6 +756,62 @@ export const BudgetPlannerView: React.FC<{
                       border: '1px solid var(--border)',
                     }}
                   >
+                    <RouteMap routePlan={activePlan.routePlan} />
+
+                    {activePlan.routePlan.originalDistanceKm !== undefined && (
+                      <div
+                        style={{
+                          padding: 10,
+                          borderRadius: 10,
+                          background: 'var(--surface)',
+                          border: '1px solid var(--border)',
+                          marginBottom: 10,
+                          fontSize: 12,
+                        }}
+                      >
+                        <strong style={{ display: 'block', marginBottom: 4 }}>
+                          Your Order vs Suggested Best Order
+                        </strong>
+                        <div className="row-between">
+                          <span className="text-muted">Your Order:</span>
+                          <span>
+                            {activePlan.routePlan.originalDistanceKm} km •{' '}
+                            {formatDuration(activePlan.routePlan.originalDurationMinutes ?? 0)} •{' '}
+                            {formatCurrency(activePlan.routePlan.originalPetrolPaise ?? 0, cur)}
+                          </span>
+                        </div>
+                        <div className="row-between" style={{ marginTop: 2 }}>
+                          <span className="text-teal" style={{ fontWeight: 700 }}>
+                            Suggested Best:
+                          </span>
+                          <strong className="text-teal">
+                            {activePlan.routePlan.totalDistanceKm} km •{' '}
+                            {formatDuration(activePlan.routePlan.totalDurationMinutes)} •{' '}
+                            {formatCurrency(activePlan.routePlan.estimatedPetrolPaise, cur)}
+                          </strong>
+                        </div>
+                        {(activePlan.routePlan.savedKm ?? 0) > 0 ? (
+                          <div
+                            style={{
+                              marginTop: 6,
+                              paddingTop: 6,
+                              borderTop: '1px solid var(--border)',
+                              color: 'var(--success)',
+                              fontWeight: 700,
+                            }}
+                          >
+                            Savings: {activePlan.routePlan.savedKm} km •{' '}
+                            {formatDuration(activePlan.routePlan.savedMinutes ?? 0)} •{' '}
+                            {formatCurrency(activePlan.routePlan.savedPetrolPaise ?? 0, cur)} Petrol
+                          </div>
+                        ) : (
+                          <div className="text-muted" style={{ marginTop: 4 }}>
+                            Your typed order is already the shortest route!
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     <div className="row-between" style={{ marginBottom: 6 }}>
                       <strong>Best Route Order</strong>
                       <span className="chip active">
@@ -777,6 +834,30 @@ export const BudgetPlannerView: React.FC<{
                         </strong>
                       </div>
                     ))}
+
+                    {(activePlan.routePlan.highwaysUsed?.length ?? 0) > 0 && (
+                      <div style={{ marginTop: 8, fontSize: 12 }}>
+                        <strong>Highways: </strong>
+                        <span className="text-muted">
+                          {activePlan.routePlan.highwaysUsed!.join(', ')}
+                        </span>
+                      </div>
+                    )}
+
+                    <div style={{ marginTop: 8, fontSize: 12 }}>
+                      <strong>
+                        Toll Plazas ({activePlan.routePlan.tollPlazas?.length ?? 0}):{' '}
+                      </strong>
+                      {(activePlan.routePlan.tollPlazas?.length ?? 0) > 0 ? (
+                        <span className="text-muted">
+                          {activePlan.routePlan.tollPlazas!.map((t) => t.name).join(' • ')} (Est.{' '}
+                          {formatCurrency(activePlan.routePlan.estimatedTollPaise ?? 0, cur)})
+                        </span>
+                      ) : (
+                        <span className="text-muted">No major toll booths detected on route</span>
+                      )}
+                    </div>
+
                     <div
                       className="row-between"
                       style={{
@@ -821,6 +902,27 @@ export const BudgetPlannerView: React.FC<{
                           }}
                         >
                           + Add Petrol to Plan
+                        </button>
+                      )}
+                      {!isReadOnly && (activePlan.routePlan.estimatedTollPaise ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          onClick={async () => {
+                            const rp = activePlan.routePlan!;
+                            const nextItems: PlannedBudgetItem[] = [
+                              ...activePlan.items,
+                              {
+                                id: uuidv4(),
+                                title: `Toll (${rp.tollPlazas?.length ?? 0} Plazas)`,
+                                amountPaise: rp.estimatedTollPaise ?? 0,
+                                isPerPerson: false,
+                              },
+                            ];
+                            await persistPlan({ ...activePlan, items: nextItems });
+                          }}
+                        >
+                          + Add Toll to Plan
                         </button>
                       )}
                     </div>

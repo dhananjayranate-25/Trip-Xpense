@@ -51,6 +51,13 @@ export const BudgetPlannerView: React.FC<{
   const [rLoading, setRLoading] = useState(false);
   const [rError, setRError] = useState<string | null>(null);
 
+  // Days / Nights Stay & Food calculator
+  const [sDays, setSDays] = useState('3');
+  const [sNights, setSNights] = useState('2');
+  const [sRooms, setSRooms] = useState('2');
+  const [sRoomRate, setSRoomRate] = useState('1500');
+  const [sFoodPerDay, setSFoodPerDay] = useState('500');
+
   const loadPlans = async () => {
     const list = await TripRepository.getBudgetPlans();
     setPlans(list);
@@ -734,6 +741,150 @@ export const BudgetPlannerView: React.FC<{
                   </div>
                 )}
               </div>
+
+              {!isReadOnly && (() => {
+                const days = Math.max(1, Number.parseInt(sDays, 10) || 1);
+                const nights = Math.max(0, Number.parseInt(sNights, 10) || 0);
+                const rooms = Math.max(1, Number.parseInt(sRooms, 10) || 1);
+                let roomRatePaise = 0;
+                let foodDayPaise = 0;
+                try {
+                  roomRatePaise = sRoomRate.trim() ? parseToPaise(sRoomRate) : 0;
+                } catch {
+                  roomRatePaise = 0;
+                }
+                try {
+                  foodDayPaise = sFoodPerDay.trim() ? parseToPaise(sFoodPerDay) : 0;
+                } catch {
+                  foodDayPaise = 0;
+                }
+                const totalStayPaise = rooms * roomRatePaise * nights;
+                const totalFoodPerPersonPaise = foodDayPaise * days;
+                const totalFoodGroupPaise = totalFoodPerPersonPaise * peopleCount;
+                const combinedPaise = totalStayPaise + totalFoodGroupPaise;
+
+                return (
+                  <div className="card" style={{ marginTop: 14 }}>
+                    <strong style={{ display: 'block', marginBottom: 8 }}>
+                      Days / Nights Stay & Food Calculator
+                    </strong>
+                    <div className="grid-2">
+                      <div>
+                        <label className="label">Days</label>
+                        <input
+                          className="field"
+                          type="number"
+                          min={1}
+                          value={sDays}
+                          onChange={(e) => setSDays(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="label">Nights</label>
+                        <input
+                          className="field"
+                          type="number"
+                          min={0}
+                          value={sNights}
+                          onChange={(e) => setSNights(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="label">Rooms</label>
+                        <input
+                          className="field"
+                          type="number"
+                          min={1}
+                          value={sRooms}
+                          onChange={(e) => setSRooms(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="label">Rate / Room / Night</label>
+                        <input
+                          className="field"
+                          type="number"
+                          step="0.01"
+                          value={sRoomRate}
+                          onChange={(e) => setSRoomRate(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <label className="label">Food Cost / Person / Day</label>
+                    <input
+                      className="field"
+                      type="number"
+                      step="0.01"
+                      value={sFoodPerDay}
+                      onChange={(e) => setSFoodPerDay(e.target.value)}
+                    />
+
+                    <div
+                      style={{
+                        padding: 10,
+                        borderRadius: 10,
+                        background: 'var(--surface-alt)',
+                        border: '1px solid var(--border)',
+                        fontSize: 13,
+                        marginBottom: 10,
+                      }}
+                    >
+                      <div className="row-between">
+                        <span>Hotel Stay ({nights} Nights × {rooms} Rooms)</span>
+                        <strong>{formatCurrency(totalStayPaise, cur)}</strong>
+                      </div>
+                      <div className="row-between" style={{ marginTop: 4 }}>
+                        <span>Food ({days} Days × {peopleCount} People)</span>
+                        <strong>{formatCurrency(totalFoodGroupPaise, cur)}</strong>
+                      </div>
+                      <div
+                        className="row-between"
+                        style={{
+                          marginTop: 6,
+                          paddingTop: 6,
+                          borderTop: '1px solid var(--border)',
+                        }}
+                      >
+                        <strong>Combined Stay + Food</strong>
+                        <strong className="text-teal">{formatCurrency(combinedPaise, cur)}</strong>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="btn btn-teal"
+                      style={{ width: '100%' }}
+                      onClick={async () => {
+                        const additions: PlannedBudgetItem[] = [];
+                        if (totalStayPaise > 0) {
+                          additions.push({
+                            id: uuidv4(),
+                            title: `Hotel Stay (${nights} Nights, ${rooms} Rooms)`,
+                            amountPaise: totalStayPaise,
+                            isPerPerson: false,
+                          });
+                        }
+                        if (totalFoodPerPersonPaise > 0) {
+                          additions.push({
+                            id: uuidv4(),
+                            title: `Food (${days} Days)`,
+                            amountPaise: totalFoodPerPersonPaise,
+                            isPerPerson: true,
+                          });
+                        }
+                        if (additions.length > 0) {
+                          await persistPlan({
+                            ...activePlan,
+                            items: [...activePlan.items, ...additions],
+                          });
+                        }
+                      }}
+                    >
+                      <Plus size={16} /> Add Stay & Food to Plan
+                    </button>
+                  </div>
+                );
+              })()}
             </>
           );
         })()

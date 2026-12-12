@@ -61,6 +61,7 @@ export interface Trip {
   status: TripStatus;
   budgetPaise?: number;
   plannedBudgetItems?: PlannedBudgetItem[];
+  plannedRoutePlan?: RoutePlanSummary;
   isArchived: boolean;
   isLocked: boolean;
   isDeleted: boolean;

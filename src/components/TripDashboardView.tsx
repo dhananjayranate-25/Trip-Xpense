@@ -29,6 +29,14 @@ import {
 } from '../domain/splitCalculator';
 import { exportCompleteTripPdf } from '../services/pdfReports';
 import { syncPendingQueue } from '../services/firebaseSync';
+import {
+  cacheSelectedPlace,
+  computeShortestRoute,
+  formatDuration,
+  searchPlaceSuggestions,
+  type PlaceSuggestion,
+} from '../services/routePlanner';
+import { RouteMap } from './RouteMap';
 import type {
   Account,
   AccountTransaction,
@@ -179,6 +187,18 @@ export const TripDashboardView: React.FC<{
   const [pPeople, setPPeople] = useState('');
   const [pIsPerPerson, setPIsPerPerson] = useState(false);
 
+  // Trip Route Planner state
+  const [trStart, setTrStart] = useState('');
+  const [trStopInput, setTrStopInput] = useState('');
+  const [trStops, setTrStops] = useState<string[]>([]);
+  const [trReturn, setTrReturn] = useState(true);
+  const [trMileage, setTrMileage] = useState('18');
+  const [trPetrolPrice, setTrPetrolPrice] = useState('105');
+  const [trLoading, setTrLoading] = useState(false);
+  const [trError, setTrError] = useState<string | null>(null);
+  const [trStartSugs, setTrStartSugs] = useState<PlaceSuggestion[]>([]);
+  const [trStopSugs, setTrStopSugs] = useState<PlaceSuggestion[]>([]);
+
   // Settle state
   const [sFromId, setSFromId] = useState('');
   const [sToId, setSToId] = useState('');
@@ -220,6 +240,28 @@ export const TripDashboardView: React.FC<{
   useEffect(() => {
     void loadBundle(true);
   }, [tripId]);
+
+  useEffect(() => {
+    if (trStart.trim().length < 3) {
+      setTrStartSugs([]);
+      return;
+    }
+    const t = setTimeout(() => {
+      void searchPlaceSuggestions(trStart).then(setTrStartSugs);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [trStart]);
+
+  useEffect(() => {
+    if (trStopInput.trim().length < 3) {
+      setTrStopSugs([]);
+      return;
+    }
+    const t = setTimeout(() => {
+      void searchPlaceSuggestions(trStopInput).then(setTrStopSugs);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [trStopInput]);
 
   if (!trip) {
     return (
@@ -1745,6 +1787,203 @@ export const TripDashboardView: React.FC<{
                   );
                 })
               )}
+
+              <div className="card" style={{ marginTop: 14 }}>
+                <strong style={{ display: 'block', marginBottom: 6 }}>
+                  Smart Spot & Route Map (Free)
+                </strong>
+                <p className="text-muted" style={{ marginTop: 0 }}>
+                  Find shortest highway route, compare order, and detect tolls.
+                </p>
+                {canEdit && (
+                  <>
+                    {trError && <p className="text-error">{trError}</p>}
+                    <label className="label">Starting Point</label>
+                    <input
+                      className="field"
+                      value={trStart}
+                      onChange={(e) => setTrStart(e.target.value)}
+                      placeholder="e.g. Pune"
+                    />
+                    {trStartSugs.length > 0 && (
+                      <div className="card" style={{ padding: 6, marginTop: -6, marginBottom: 10 }}>
+                        {trStartSugs.map((sg, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            style={{ width: '100%', justifyContent: 'flex-start', border: 'none' }}
+                            onClick={() => {
+                              cacheSelectedPlace(sg);
+                              setTrStart(sg.label);
+                              setTrStartSugs([]);
+                            }}
+                          >
+                            {sg.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <label className="label">Add Spot to Visit</label>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <input
+                        className="field"
+                        value={trStopInput}
+                        onChange={(e) => setTrStopInput(e.target.value)}
+                        placeholder="e.g. Lonavala, Alibaug"
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ height: 42 }}
+                        onClick={() => {
+                          if (!trStopInput.trim()) return;
+                          setTrStops([...trStops, trStopInput.trim()]);
+                          setTrStopInput('');
+                          setTrStopSugs([]);
+                        }}
+                      >
+                        <Plus size={16} />
+                      </button>
+                    </div>
+                    {trStopSugs.length > 0 && (
+                      <div className="card" style={{ padding: 6, marginTop: -6, marginBottom: 10 }}>
+                        {trStopSugs.map((sg, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            style={{ width: '100%', justifyContent: 'flex-start', border: 'none' }}
+                            onClick={() => {
+                              cacheSelectedPlace(sg);
+                              setTrStops([...trStops, sg.label]);
+                              setTrStopInput('');
+                              setTrStopSugs([]);
+                            }}
+                          >
+                            + {sg.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {trStops.length > 0 && (
+                      <div className="chip-row" style={{ marginBottom: 10 }}>
+                        {trStops.map((s, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            className="chip active"
+                            onClick={() => setTrStops(trStops.filter((_, i) => i !== idx))}
+                          >
+                            {s} ×
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div className="grid-2">
+                      <div>
+                        <label className="label">Mileage (km/L)</label>
+                        <input
+                          className="field"
+                          type="number"
+                          step="0.1"
+                          value={trMileage}
+                          onChange={(e) => setTrMileage(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="label">Petrol Price (₹/L)</label>
+                        <input
+                          className="field"
+                          type="number"
+                          step="0.1"
+                          value={trPetrolPrice}
+                          onChange={(e) => setTrPetrolPrice(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <div className="row-between" style={{ marginBottom: 10 }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+                        <input
+                          type="checkbox"
+                          checked={trReturn}
+                          onChange={(e) => setTrReturn(e.target.checked)}
+                        />
+                        Round Trip
+                      </label>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={trLoading}
+                        onClick={async () => {
+                          setTrError(null);
+                          setTrLoading(true);
+                          try {
+                            const stopsToUse = trStopInput.trim()
+                              ? [...trStops, trStopInput.trim()]
+                              : trStops;
+                            if (trStopInput.trim()) {
+                              setTrStops(stopsToUse);
+                              setTrStopInput('');
+                            }
+                            const summary = await computeShortestRoute({
+                              startSpot: trStart,
+                              stops: stopsToUse,
+                              returnToStart: trReturn,
+                              mileageKmPerL: Number.parseFloat(trMileage) || 18,
+                              petrolPricePerL: Number.parseFloat(trPetrolPrice) || 105,
+                            });
+                            await TripRepository.updateTrip(
+                              trip.id,
+                              { plannedRoutePlan: summary },
+                              userId
+                            );
+                            await loadBundle();
+                          } catch (err) {
+                            setTrError(err instanceof Error ? err.message : String(err));
+                          } finally {
+                            setTrLoading(false);
+                          }
+                        }}
+                      >
+                        {trLoading ? 'Calculating...' : 'Optimize Route & Map'}
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {trip.plannedRoutePlan && (
+                  <div
+                    style={{
+                      padding: 12,
+                      borderRadius: 12,
+                      background: 'var(--surface-alt)',
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    <RouteMap routePlan={trip.plannedRoutePlan} />
+                    <div className="row-between" style={{ marginBottom: 6 }}>
+                      <strong>Best Route Order</strong>
+                      <span className="chip active">
+                        {trip.plannedRoutePlan.totalDistanceKm} km •{' '}
+                        {formatDuration(trip.plannedRoutePlan.totalDurationMinutes)}
+                      </span>
+                    </div>
+                    {trip.plannedRoutePlan.legs.map((leg, idx) => (
+                      <div key={idx} className="row-between" style={{ padding: '4px 0', fontSize: 13 }}>
+                        <span>{idx + 1}. {leg.from} → {leg.to}</span>
+                        <strong>{leg.distanceKm} km ({formatDuration(leg.durationMinutes)})</strong>
+                      </div>
+                    ))}
+                    <div className="row-between" style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
+                      <span>Tolls: <strong>{trip.plannedRoutePlan.tollPlazas?.length ?? 0}</strong></span>
+                      <strong className="text-teal">
+                        Petrol: {formatCurrency(trip.plannedRoutePlan.estimatedPetrolPaise, cur)}
+                      </strong>
+                    </div>
+                  </div>
+                )}
+              </div>
             </>
           );
         })()}

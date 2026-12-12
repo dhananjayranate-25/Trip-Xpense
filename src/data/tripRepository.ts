@@ -278,6 +278,7 @@ export const TripRepository = {
         | 'currency'
         | 'budgetPaise'
         | 'plannedBudgetItems'
+        | 'plannedRoutePlan'
         | 'status'
         | 'isArchived'
         | 'isLocked'

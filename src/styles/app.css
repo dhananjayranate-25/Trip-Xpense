@@ -376,8 +376,9 @@ body {
   inset: 0;
   background: rgba(15, 23, 42, 0.6);
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
+  padding: 16px;
   z-index: 50;
 }
 
@@ -385,10 +386,12 @@ body {
   background: var(--surface);
   width: 100%;
   max-width: 600px;
-  max-height: 90vh;
+  max-height: 85dvh;
   overflow-y: auto;
-  border-radius: 20px 20px 0 0;
+  overscroll-behavior: contain;
+  border-radius: 20px;
   padding: 20px;
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.28);
 }
 
 .row-between {

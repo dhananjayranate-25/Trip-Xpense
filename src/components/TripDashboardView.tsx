@@ -2,11 +2,14 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowLeftRight,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Edit3,
   Eye,
   FileDown,
   Handshake,
+  Info,
   Plus,
   Receipt,
   Share2,
@@ -58,8 +61,10 @@ import type {
   TripStatus,
 } from '../types/models';
 import { formatCurrency, parseToPaise, toEditableAmount } from '../utils/currency';
+import { getCurrentHistoryState, pushAppHistory } from '../utils/navigationHistory';
 import { CategoryDonutChart, DailyTrendChart, MemberBarChart } from './Charts';
 import { MemberDashboardView } from './MemberDashboardView';
+import { NotepadPanel } from './NotepadPanel';
 
 const CATEGORIES: ExpenseCategory[] = [
   'hotel',
@@ -94,14 +99,17 @@ export const TripDashboardView: React.FC<{
   isReadOnly?: boolean;
   onBack: () => void;
 }> = ({ tripId, initialTrip, userId, isReadOnly = false, onBack }) => {
-  const [tab, setTab] = useState<'overview' | 'expenses' | 'funds' | 'settlements' | 'analytics' | 'planner'>(() => {
+  const [tab, setTab] = useState<
+    'overview' | 'expenses' | 'funds' | 'settlements' | 'analytics' | 'planner' | 'notepad'
+  >(() => {
     const t = new URLSearchParams(window.location.search).get('tab');
     if (
       t === 'expenses' ||
       t === 'funds' ||
       t === 'settlements' ||
       t === 'analytics' ||
-      t === 'planner'
+      t === 'planner' ||
+      t === 'notepad'
     ) {
       return t;
     }
@@ -122,18 +130,120 @@ export const TripDashboardView: React.FC<{
     return new URLSearchParams(window.location.search).get('member');
   });
 
+  type TripTab =
+    | 'overview'
+    | 'expenses'
+    | 'funds'
+    | 'settlements'
+    | 'analytics'
+    | 'planner'
+    | 'notepad';
+  type TripModal = 'add_member' | 'add_contrib' | 'transfer' | 'add_expense' | 'settle' | 'receipt';
+  const ignoringPopModalRef = React.useRef(false);
+
   useEffect(() => {
+    const onPopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const t = params.get('tab');
+      if (
+        t === 'expenses' ||
+        t === 'funds' ||
+        t === 'settlements' ||
+        t === 'analytics' ||
+        t === 'planner' ||
+        t === 'notepad'
+      ) {
+        setTab(t);
+      } else {
+        setTab('overview');
+      }
+      setSelectedMemberId(params.get('member'));
+      if (ignoringPopModalRef.current) {
+        ignoringPopModalRef.current = false;
+        return;
+      }
+      const modalName = getCurrentHistoryState().modal;
+      if (
+        modalName === 'add_member' ||
+        modalName === 'add_contrib' ||
+        modalName === 'transfer' ||
+        modalName === 'add_expense' ||
+        modalName === 'settle' ||
+        modalName === 'receipt'
+      ) {
+        setModal(modalName);
+      } else {
+        setModal(null);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigateTab = (nextTab: TripTab) => {
+    if (nextTab === tab && !selectedMemberId) return;
+    setTab(nextTab);
+    setSelectedMemberId(null);
+    const params = new URLSearchParams(window.location.search);
+    params.set('trip', tripId);
+    params.set('tab', nextTab);
+    params.delete('member');
+    pushAppHistory(
+      { view: 'trip', tripId, tab: nextTab, memberId: null },
+      `?${params.toString()}`
+    );
+  };
+
+  const openMember = (memberId: string) => {
+    setSelectedMemberId(memberId);
     const params = new URLSearchParams(window.location.search);
     params.set('trip', tripId);
     params.set('tab', tab);
-    if (selectedMemberId) params.set('member', selectedMemberId);
-    else params.delete('member');
-    window.history.replaceState(null, '', `?${params.toString()}`);
-  }, [tripId, tab, selectedMemberId]);
+    params.set('member', memberId);
+    pushAppHistory(
+      { view: 'trip', tripId, tab, memberId },
+      `?${params.toString()}`
+    );
+  };
+
+  const closeMember = () => {
+    const current = getCurrentHistoryState();
+    if (current.memberId && current.appDepth > 0) {
+      window.history.back();
+      return;
+    }
+    setSelectedMemberId(null);
+    const params = new URLSearchParams(window.location.search);
+    params.delete('member');
+    window.history.replaceState(current, '', `?${params.toString()}`);
+  };
+
+  const openModal = (name: TripModal) => {
+    setModal(name);
+    if (getCurrentHistoryState().modal !== name) {
+      pushAppHistory({
+        view: 'trip',
+        tripId,
+        tab,
+        memberId: selectedMemberId,
+        modal: name,
+      });
+    }
+  };
+
+  const closeModal = () => {
+    const current = getCurrentHistoryState();
+    setModal(null);
+    if (current.modal) {
+      ignoringPopModalRef.current = true;
+      window.history.back();
+    }
+  };
   const [expenseSearch, setExpenseSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<ExpenseCategory | 'all'>('all');
   const [memberFilter, setMemberFilter] = useState<string>('all');
   const [dateFilter, setDateFilter] = useState<string>('');
+  const [expandedExpenseSplitId, setExpandedExpenseSplitId] = useState<string | null>(null);
   const [deletedExpenseUndo, setDeletedExpenseUndo] = useState<Expense | null>(null);
 
   // Modals
@@ -169,10 +279,11 @@ export const TripDashboardView: React.FC<{
   // Add Expense state
   const [eTitle, setETitle] = useState('');
   const [eAmount, setEAmount] = useState('');
-  const [eCategory, setECategory] = useState<ExpenseCategory>('food');
-  const [eSource, setESource] = useState<PaymentSource>('common_fund');
+  const [eCategory, setECategory] = useState<ExpenseCategory>('');
+  const [eSource, setESource] = useState<PaymentSource | 'multi_payer'>('common_fund');
   const [eMethod, setEMethod] = useState<PaymentMethod>('cash');
   const [ePaidBy, setEPaidBy] = useState('');
+  const [ePayerAmounts, setEPayerAmounts] = useState<Record<string, string>>({});
   const [eSplitMethod, setESplitMethod] = useState<SplitMethod>('equal');
   const [eSelectedMembers, setESelectedMembers] = useState<string[]>([]);
   const [eCustomInputs, setECustomInputs] = useState<Record<string, string>>({});
@@ -203,10 +314,16 @@ export const TripDashboardView: React.FC<{
   const [trStopSugs, setTrStopSugs] = useState<PlaceSuggestion[]>([]);
 
   // Settle state
+  const [sCustomMode, setSCustomMode] = useState(false);
   const [sFromId, setSFromId] = useState('');
   const [sToId, setSToId] = useState('');
   const [sAmount, setSAmount] = useState('');
   const [sMethod, setSMethod] = useState<PaymentMethod>('gpay');
+
+  // Adjust payers on above balances state
+  const [adjOtherPayers, setAdjOtherPayers] = useState<Record<string, string>>({});
+  const [showOptimizedSuggestions, setShowOptimizedSuggestions] = useState(false);
+  const [showMultiPayerSplit, setShowMultiPayerSplit] = useState(false);
 
   const loadBundle = async (withBackgroundSync = true) => {
     const b = await TripRepository.getTripBundle(tripId);
@@ -318,14 +435,19 @@ export const TripDashboardView: React.FC<{
           contributions={contributions}
           expenses={expenses}
           splits={splits}
-          onBack={() => setSelectedMemberId(null)}
+          memberNameById={memberNameById}
+          onBack={closeMember}
         />
       );
     }
   }
 
   const usedCategories = Array.from(
-    new Set([...CATEGORIES, ...expenses.map((e) => e.category.toLowerCase())])
+    new Set(
+      expenses
+        .map((e) => e.category.trim().toLowerCase())
+        .filter((c) => c.length > 0)
+    )
   );
   const canEdit = !isReadOnly && !trip.isLocked;
   const cur = trip.currency;
@@ -352,16 +474,17 @@ export const TripDashboardView: React.FC<{
     setEditingExpenseId(null);
     setETitle('');
     setEAmount('');
-    setECategory('food');
+    setECategory('');
     setESource('common_fund');
     setEMethod('cash');
     setEPaidBy(activeMembers[0].id);
+    setEPayerAmounts({});
     setESplitMethod('equal');
     setESelectedMembers(activeMembers.map((m) => m.id));
     setECustomInputs({});
     setEReceiptFile(null);
     setModalError(null);
-    setModal('add_expense');
+    openModal('add_expense');
   };
 
   const openEditExpenseModal = (exp: Expense) => {
@@ -372,6 +495,7 @@ export const TripDashboardView: React.FC<{
     setESource(exp.paymentSource);
     setEMethod(exp.paymentMethod);
     setEPaidBy(exp.paidByMemberId ?? activeMembers[0]?.id ?? '');
+    setEPayerAmounts({});
     setESplitMethod(exp.splitMethod);
     const expSplits = splits.filter((s) => s.expenseId === exp.id);
     setESelectedMembers(expSplits.map((s) => s.memberId));
@@ -380,7 +504,7 @@ export const TripDashboardView: React.FC<{
     );
     setEReceiptFile(null);
     setModalError(null);
-    setModal('add_expense');
+    openModal('add_expense');
   };
 
   const handleReceiptPick = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -434,11 +558,14 @@ export const TripDashboardView: React.FC<{
       }
 
       if (editingExpenseId) {
+        if (eSource === 'multi_payer') {
+          throw new Error('Select Common Group Fund or Personal Member when editing an expense.');
+        }
         await TripRepository.updateExpense({
           tripId: trip.id,
           expenseId: editingExpenseId,
           title: eTitle,
-          category: eCategory.trim().toLowerCase() || 'other',
+          category: eCategory.trim().toLowerCase(),
           amountPaise: totalPaise,
           paymentMethod: eMethod,
           paymentSource: eSource,
@@ -447,6 +574,60 @@ export const TripDashboardView: React.FC<{
           splits: computedSplits,
           actorUserId: userId,
         });
+      } else if (eSource === 'multi_payer') {
+        const payers = activeMembers
+          .map((m) => ({
+            memberId: m.id,
+            amountPaise: ePayerAmounts[m.id]?.trim() ? parseToPaise(ePayerAmounts[m.id]) : 0,
+          }))
+          .filter((p) => p.amountPaise > 0);
+
+        if (payers.length === 0) {
+          throw new Error('Enter the paid amount for at least one member.');
+        }
+        const paidSum = payers.reduce((acc, p) => acc + p.amountPaise, 0);
+        if (paidSum !== totalPaise) {
+          throw new Error(
+            `Payers total (${formatCurrency(paidSum, cur)}) must equal bill amount (${formatCurrency(totalPaise, cur)}).`
+          );
+        }
+
+        const now = Date.now();
+        const dup = await TripRepository.hasPotentialDuplicateExpense(
+          trip.id,
+          eTitle,
+          totalPaise,
+          now
+        );
+        if (dup && !window.confirm('A similar expense was recently recorded. Save anyway?')) {
+          return;
+        }
+
+        const weightMap = Object.fromEntries(computedSplits.map((s) => [s.memberId, s.sharePaise]));
+        for (const p of payers) {
+          const payerSplits =
+            payers.length === 1
+              ? computedSplits
+              : unequalWeightSplit(p.amountPaise, weightMap);
+          const payerLabel =
+            payers.length === 1
+              ? eTitle.trim()
+              : `${eTitle.trim()} (${memberNameById[p.memberId] ?? 'Member'})`;
+          await TripRepository.addExpense({
+            tripId: trip.id,
+            title: payerLabel,
+            category: eCategory.trim().toLowerCase(),
+            amountPaise: p.amountPaise,
+            paymentMethod: eMethod,
+            paymentSource: 'personal_member',
+            paidByMemberId: p.memberId,
+            splitMethod: payers.length === 1 ? eSplitMethod : 'custom',
+            splits: payerSplits,
+            expenseDate: now,
+            receiptFile: eReceiptFile ?? undefined,
+            actorUserId: userId,
+          });
+        }
       } else {
         const now = Date.now();
         const dup = await TripRepository.hasPotentialDuplicateExpense(
@@ -462,7 +643,7 @@ export const TripDashboardView: React.FC<{
         await TripRepository.addExpense({
           tripId: trip.id,
           title: eTitle,
-          category: eCategory.trim().toLowerCase() || 'other',
+          category: eCategory.trim().toLowerCase(),
           amountPaise: totalPaise,
           paymentMethod: eMethod,
           paymentSource: eSource,
@@ -475,7 +656,7 @@ export const TripDashboardView: React.FC<{
         });
       }
 
-      setModal(null);
+      closeModal();
       await loadBundle();
     } catch (err) {
       setModalError(err instanceof Error ? err.message : String(err));
@@ -492,7 +673,8 @@ export const TripDashboardView: React.FC<{
           <div className="top-bar-title">
             <h1>{trip.name}</h1>
             <span>
-              {trip.destination} • {trip.status.toUpperCase()}
+              {trip.destination ? `${trip.destination} • ` : ''}
+              {trip.status.toUpperCase()}
             </span>
           </div>
         </div>
@@ -559,6 +741,7 @@ export const TripDashboardView: React.FC<{
                 members: memberSummaries,
                 contributions,
                 expenses,
+                splits,
                 settlements,
                 suggestions,
                 action: 'download',
@@ -577,6 +760,7 @@ export const TripDashboardView: React.FC<{
                 members: memberSummaries,
                 contributions,
                 expenses,
+                splits,
                 settlements,
                 suggestions,
                 action: 'share',
@@ -597,12 +781,13 @@ export const TripDashboardView: React.FC<{
             ['settlements', 'Settlements'],
             ['analytics', 'Analytics'],
             ['planner', 'Budget Planner'],
+            ['notepad', 'Notepad'],
           ] as const
         ).map(([key, label]) => (
           <button
             key={key}
             className={`tab-btn ${tab === key ? 'active' : ''}`}
-            onClick={() => setTab(key)}
+            onClick={() => navigateTab(key)}
           >
             {label}
           </button>
@@ -729,7 +914,7 @@ export const TripDashboardView: React.FC<{
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button
                 className="btn btn-outline btn-sm"
-                onClick={() => setTab('planner')}
+                onClick={() => navigateTab('planner')}
               >
                 Budget Planner
               </button>
@@ -745,7 +930,7 @@ export const TripDashboardView: React.FC<{
                       setMInitAmt('0');
                       setMInitMethod('cash');
                       setModalError(null);
-                      setModal('add_member');
+                      openModal('add_member');
                     }}
                   >
                     <UserPlus size={15} /> Add Member
@@ -760,7 +945,7 @@ export const TripDashboardView: React.FC<{
                       setCMethod('gpay');
                       setCDesc('Extra Contribution');
                       setModalError(null);
-                      setModal('add_contrib');
+                      openModal('add_contrib');
                     }}
                   >
                     <Plus size={15} /> Add Contribution
@@ -772,7 +957,7 @@ export const TripDashboardView: React.FC<{
                       setTAmount('');
                       setTDesc('');
                       setModalError(null);
-                      setModal('transfer');
+                      openModal('transfer');
                     }}
                   >
                     <ArrowLeftRight size={15} /> Cash ↔ Online
@@ -824,24 +1009,26 @@ export const TripDashboardView: React.FC<{
                 </button>
               )}
             </div>
-            <div className="chip-row">
-              <button
-                className={`chip ${categoryFilter === 'all' ? 'active' : ''}`}
-                onClick={() => setCategoryFilter('all')}
-              >
-                All
-              </button>
-              {usedCategories.map((c) => (
+            {usedCategories.length > 0 && (
+              <div className="chip-row">
                 <button
-                  key={c}
-                  className={`chip ${categoryFilter === c ? 'active' : ''}`}
-                  onClick={() => setCategoryFilter(categoryFilter === c ? 'all' : c)}
-                  style={{ textTransform: 'capitalize' }}
+                  className={`chip ${categoryFilter === 'all' ? 'active' : ''}`}
+                  onClick={() => setCategoryFilter('all')}
                 >
-                  {c}
+                  All
                 </button>
-              ))}
-            </div>
+                {usedCategories.map((c) => (
+                  <button
+                    key={c}
+                    className={`chip ${categoryFilter === c ? 'active' : ''}`}
+                    onClick={() => setCategoryFilter(categoryFilter === c ? 'all' : c)}
+                    style={{ textTransform: 'capitalize' }}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {filteredExpenses.length === 0 ? (
               <div className="card text-muted">No expenses recorded yet.</div>
@@ -855,28 +1042,59 @@ export const TripDashboardView: React.FC<{
                     : `Paid by ${memberNameById[e.paidByMemberId ?? ''] ?? 'Member'}`;
                 const expSplits = splits.filter((s) => s.expenseId === e.id);
                 const rec = e.receiptId ? receiptById[e.receiptId] : undefined;
+                const isSplitExpanded = expandedExpenseSplitId === e.id;
 
                 return (
                   <div key={e.id} className="card">
                     <div className="row-between">
                       <div>
                         <strong>{e.title}</strong>
-                        <div className="text-muted" style={{ textTransform: 'capitalize' }}>
-                          {e.category} • {payer} ({e.paymentMethod}) • Split: {expSplits.length}
+                        <div
+                          className="text-muted"
+                          style={{
+                            textTransform: 'capitalize',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <span>
+                            {e.category ? `${e.category} • ` : ''}
+                            {payer} ({e.paymentMethod}) • Split: {expSplits.length}
+                          </span>
+                          {expSplits.length > 0 && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline"
+                              style={{ padding: '2px 6px', fontSize: 11 }}
+                              title="Show included members"
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                setExpandedExpenseSplitId(isSplitExpanded ? null : e.id);
+                              }}
+                            >
+                              <Info size={12} />
+                            </button>
+                          )}
                         </div>
                         <div className="text-muted">
                           {new Date(e.expenseDate).toLocaleString()}
                         </div>
                       </div>
                       <div style={{ textAlign: 'right' }}>
-                        <strong style={{ fontSize: 16 }}>{formatCurrency(e.amountPaise, cur)}</strong>
+                        <strong style={{ fontSize: 16 }}>
+                          {expSplits.length > 0
+                            ? `${formatCurrency(e.amountPaise, cur)} / ${expSplits.length}`
+                            : formatCurrency(e.amountPaise, cur)}
+                        </strong>
                         <div style={{ display: 'flex', gap: 6, marginTop: 6, justifyContent: 'flex-end' }}>
                           {rec && (
                             <button
                               className="btn btn-sm btn-outline"
                               onClick={() => {
                                 setActiveReceipt(rec);
-                                setModal('receipt');
+                                openModal('receipt');
                               }}
                             >
                               <Receipt size={13} />
@@ -906,6 +1124,25 @@ export const TripDashboardView: React.FC<{
                         </div>
                       </div>
                     </div>
+                    {isSplitExpanded && expSplits.length > 0 && (
+                      <div
+                        className="text-muted"
+                        style={{
+                          marginTop: 8,
+                          paddingTop: 8,
+                          borderTop: '1px solid var(--border)',
+                          fontSize: 12,
+                        }}
+                      >
+                        <strong>Included ({expSplits.length}): </strong>
+                        {expSplits
+                          .map(
+                            (s) =>
+                              `${memberNameById[s.memberId] ?? 'Member'} (${formatCurrency(s.sharePaise, cur)})`
+                          )
+                          .join(', ')}
+                      </div>
+                    )}
                   </div>
                 );
               })
@@ -928,7 +1165,7 @@ export const TripDashboardView: React.FC<{
                     setMInitAmt('0');
                     setMInitMethod('cash');
                     setModalError(null);
-                    setModal('add_member');
+                    openModal('add_member');
                   }}
                 >
                   <UserPlus size={14} /> Add Member
@@ -940,7 +1177,7 @@ export const TripDashboardView: React.FC<{
                 key={m.memberId}
                 className="card row-between"
                 style={{ cursor: 'pointer' }}
-                onClick={() => setSelectedMemberId(m.memberId)}
+                onClick={() => openMember(m.memberId)}
               >
                 <div>
                   <strong>{m.fullName}</strong>{' '}
@@ -983,7 +1220,7 @@ export const TripDashboardView: React.FC<{
                         setMPhone(raw?.phone ?? '');
                         setMRole(m.role);
                         setModalError(null);
-                        setModal('add_member');
+                        openModal('add_member');
                       }}
                     >
                       <Edit3 size={14} />
@@ -1001,7 +1238,7 @@ export const TripDashboardView: React.FC<{
                       <UserMinus size={14} />
                     </button>
                   )}
-                  <ChevronRight size={18} onClick={() => setSelectedMemberId(m.memberId)} />
+                  <ChevronRight size={18} onClick={() => openMember(m.memberId)} />
                 </div>
               </div>
             ))}
@@ -1019,7 +1256,7 @@ export const TripDashboardView: React.FC<{
                     setCMethod('gpay');
                     setCDesc('Extra Contribution');
                     setModalError(null);
-                    setModal('add_contrib');
+                    openModal('add_contrib');
                   }}
                 >
                   <Plus size={14} /> Add Contribution
@@ -1052,7 +1289,7 @@ export const TripDashboardView: React.FC<{
                             setCMethod(c.paymentMethod);
                             setCDesc(c.description);
                             setModalError(null);
-                            setModal('add_contrib');
+                            openModal('add_contrib');
                           }}
                         >
                           <Edit3 size={13} />
@@ -1084,7 +1321,7 @@ export const TripDashboardView: React.FC<{
                     setTAmount('');
                     setTDesc('');
                     setModalError(null);
-                    setModal('transfer');
+                    openModal('transfer');
                   }}
                 >
                   <ArrowLeftRight size={14} /> Transfer
@@ -1133,70 +1370,297 @@ export const TripDashboardView: React.FC<{
               </div>
             ))}
 
-            <div className="row-between" style={{ margin: '16px 0 8px' }}>
-              <h3 style={{ margin: 0 }}>Optimized Settlement Suggestions</h3>
-              <button
-                className="btn btn-sm btn-teal"
-                onClick={async () => {
-                  const lines = [
-                    `*Trip Xpense - ${trip.name}*`,
-                    `Total Expenses: ${formatCurrency(summary.totalExpensesPaise, cur)}`,
-                    '',
-                    '*Settlements:*',
-                    ...(suggestions.length === 0
-                      ? ['All balances settled!']
-                      : suggestions.map(
-                          (s) =>
-                            `• ${s.fromMemberName} -> ${s.toMemberName}: ${formatCurrency(s.amountPaise, cur)}`
-                        )),
-                  ].join('\n');
-                  if (navigator.share) {
-                    try {
-                      await navigator.share({ title: `${trip.name} Settlements`, text: lines });
-                      return;
-                    } catch {
-                      // fallback to WhatsApp URL
-                    }
-                  }
-                  window.open(`https://wa.me/?text=${encodeURIComponent(lines)}`, '_blank');
-                }}
+            <div className="card" style={{ marginTop: 16 }}>
+              <div
+                className="row-between"
+                style={{ cursor: 'pointer' }}
+                onClick={() => setShowOptimizedSuggestions((v) => !v)}
               >
-                <Share2 size={14} /> Share on WhatsApp
-              </button>
-            </div>
-            {suggestions.length === 0 ? (
-              <div className="card text-muted">All member balances are settled!</div>
-            ) : (
-              suggestions.map((s, idx) => (
-                <div key={idx} className="card row-between">
-                  <div>
-                    <strong>
-                      {s.fromMemberName} → {s.toMemberName}
-                    </strong>
-                    <div className="text-muted">
-                      Suggested: {formatCurrency(s.amountPaise, cur)}
-                    </div>
-                  </div>
-                  {canEdit && (
-                    <button
-                      className="btn btn-sm btn-teal"
-                      onClick={() => {
-                        setSFromId(s.fromMemberId);
-                        setSToId(s.toMemberId);
-                        setSAmount(toEditableAmount(s.amountPaise));
-                        setSMethod('gpay');
-                        setModalError(null);
-                        setModal('settle');
-                      }}
-                    >
-                      <Handshake size={14} /> Settle
-                    </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {showOptimizedSuggestions ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                  <h3 style={{ margin: 0 }}>Optimized Settlement Suggestions</h3>
+                </div>
+                {showOptimizedSuggestions && (
+                  <button
+                    className="btn btn-sm btn-teal"
+                    onClick={async (ev) => {
+                      ev.stopPropagation();
+                      const lines = [
+                        `*Trip Xpense - ${trip.name}*`,
+                        `Total Expenses: ${formatCurrency(summary.totalExpensesPaise, cur)}`,
+                        '',
+                        '*Settlements:*',
+                        ...(suggestions.length === 0
+                          ? ['All balances settled!']
+                          : suggestions.map(
+                              (s) =>
+                                `• ${s.fromMemberName} -> ${s.toMemberName}: ${formatCurrency(s.amountPaise, cur)}`
+                            )),
+                      ].join('\n');
+                      if (navigator.share) {
+                        try {
+                          await navigator.share({ title: `${trip.name} Settlements`, text: lines });
+                          return;
+                        } catch {
+                          // fallback to WhatsApp URL
+                        }
+                      }
+                      window.open(`https://wa.me/?text=${encodeURIComponent(lines)}`, '_blank');
+                    }}
+                  >
+                    <Share2 size={14} /> Share on WhatsApp
+                  </button>
+                )}
+              </div>
+              {showOptimizedSuggestions && (
+                <div style={{ marginTop: 10 }}>
+                  {suggestions.length === 0 ? (
+                    <div className="text-muted">All member balances are settled!</div>
+                  ) : (
+                    suggestions.map((s, idx) => (
+                      <div
+                        key={idx}
+                        className="row-between"
+                        style={{
+                          padding: '8px 0',
+                          borderTop: idx > 0 ? '1px solid var(--border)' : 'none',
+                        }}
+                      >
+                        <div>
+                          <strong>
+                            {s.fromMemberName} → {s.toMemberName}
+                          </strong>
+                          <div className="text-muted">
+                            Suggested: {formatCurrency(s.amountPaise, cur)}
+                          </div>
+                        </div>
+                        {canEdit && (
+                          <button
+                            className="btn btn-sm btn-teal"
+                            onClick={() => {
+                              setSCustomMode(false);
+                              setSFromId(s.fromMemberId);
+                              setSToId(s.toMemberId);
+                              setSAmount(toEditableAmount(s.amountPaise));
+                              setSMethod('gpay');
+                              setModalError(null);
+                              openModal('settle');
+                            }}
+                          >
+                            <Handshake size={14} /> Settle
+                          </button>
+                        )}
+                      </div>
+                    ))
                   )}
                 </div>
-              ))
-            )}
+              )}
+            </div>
 
-            <h3 style={{ margin: '16px 0 8px' }}>Recorded Settlements</h3>
+            <div className="card" style={{ marginTop: 12 }}>
+              <div
+                className="row-between"
+                style={{ cursor: 'pointer' }}
+                onClick={() => setShowMultiPayerSplit((v) => !v)}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {showMultiPayerSplit ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                  <h3 style={{ margin: 0 }}>Split Payment Among Multiple Payers</h3>
+                </div>
+                {showMultiPayerSplit && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      setAdjOtherPayers({});
+                    }}
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+
+              {showMultiPayerSplit && (() => {
+                const safeToPaise = (val: string) => {
+                  try {
+                    return val.trim() ? parseToPaise(val) : 0;
+                  } catch {
+                    return 0;
+                  }
+                };
+                const totalPersonalPaidPaise = memberSummaries.reduce(
+                  (sum, m) => sum + m.personalPaymentsMadePaise,
+                  0
+                );
+                const actualPaidMap = Object.fromEntries(
+                  memberSummaries.map((m) => [m.memberId, safeToPaise(adjOtherPayers[m.memberId] ?? '')])
+                );
+                const enteredPaidTotalPaise = Object.values(actualPaidMap).reduce(
+                  (a, b) => a + b,
+                  0
+                );
+
+                const isReady =
+                  totalPersonalPaidPaise > 0 && enteredPaidTotalPaise === totalPersonalPaidPaise;
+
+                const adjustedSummaries = memberSummaries.map((m) => {
+                  const baseWithoutPersonalPaid =
+                    m.netBalancePaise - m.personalPaymentsMadePaise;
+                  const net = baseWithoutPersonalPaid + (actualPaidMap[m.memberId] ?? 0);
+                  return {
+                    ...m,
+                    netBalancePaise: net,
+                    amountToReceivePaise: net > 0 ? net : 0,
+                    amountToPayPaise: net < 0 ? -net : 0,
+                  };
+                });
+
+                const adjustedTransfers = isReady ? optimizeSettlements(adjustedSummaries) : [];
+
+                return (
+                  <>
+                    <strong style={{ display: 'block', fontSize: 13, margin: '8px 0 6px' }}>
+                      Who Actually Paid?
+                    </strong>
+                    {memberSummaries.map((m) => (
+                      <div key={m.memberId} className="row-between" style={{ gap: 8, marginBottom: 6 }}>
+                        <div>
+                          <span style={{ fontSize: 13, fontWeight: 600 }}>{m.fullName}</span>
+                          <span className="text-muted" style={{ fontSize: 11, marginLeft: 6 }}>
+                            (Share: {formatCurrency(m.totalExpenseSharePaise, cur)})
+                          </span>
+                        </div>
+                        <input
+                          className="field"
+                          type="number"
+                          step="0.01"
+                          placeholder="0"
+                          style={{ width: 130, marginBottom: 0 }}
+                          value={adjOtherPayers[m.memberId] ?? ''}
+                          onChange={(e) =>
+                            setAdjOtherPayers({
+                              ...adjOtherPayers,
+                              [m.memberId]: e.target.value,
+                            })
+                          }
+                        />
+                      </div>
+                    ))}
+
+                    <div
+                      className={isReady ? 'text-success' : 'text-muted'}
+                      style={{ fontSize: 12, fontWeight: 600, marginTop: 4 }}
+                    >
+                      Entered Paid: {formatCurrency(enteredPaidTotalPaise, cur)} /{' '}
+                      {formatCurrency(totalPersonalPaidPaise, cur)}
+                    </div>
+
+                    {isReady && (
+                      <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+                        <div className="row-between" style={{ marginBottom: 8 }}>
+                          <strong style={{ fontSize: 13 }}>Updated Who Pays Whom</strong>
+                          {adjustedTransfers.length > 0 && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-teal"
+                              onClick={async () => {
+                                const lines = [
+                                  `*${trip.name} — Updated Settlements*`,
+                                  ...adjustedTransfers.map(
+                                    (t) =>
+                                      `• ${t.fromMemberName} -> ${t.toMemberName}: ${formatCurrency(t.amountPaise, cur)}`
+                                  ),
+                                ].join('\n');
+                                if (navigator.share) {
+                                  try {
+                                    await navigator.share({
+                                      title: `${trip.name} Settlements`,
+                                      text: lines,
+                                    });
+                                    return;
+                                  } catch {
+                                    // fallback
+                                  }
+                                }
+                                window.open(`https://wa.me/?text=${encodeURIComponent(lines)}`, '_blank');
+                              }}
+                            >
+                              <Share2 size={13} /> Share
+                            </button>
+                          )}
+                        </div>
+                        {adjustedTransfers.length === 0 ? (
+                          <div className="text-muted" style={{ fontSize: 13 }}>
+                            All balances settled!
+                          </div>
+                        ) : (
+                          adjustedTransfers.map((t, idx) => (
+                            <div
+                              key={idx}
+                              className="row-between"
+                              style={{
+                                padding: '6px 0',
+                                borderBottom:
+                                  idx < adjustedTransfers.length - 1
+                                    ? '1px solid var(--border)'
+                                    : 'none',
+                              }}
+                            >
+                              <div>
+                                <strong>
+                                  {t.fromMemberName} → {t.toMemberName}
+                                </strong>
+                                <div className="text-muted" style={{ fontSize: 12 }}>
+                                  {formatCurrency(t.amountPaise, cur)}
+                                </div>
+                              </div>
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-teal"
+                                  onClick={() => {
+                                    setSCustomMode(false);
+                                    setSFromId(t.fromMemberId);
+                                    setSToId(t.toMemberId);
+                                    setSAmount(toEditableAmount(t.amountPaise));
+                                    setSMethod('gpay');
+                                    setModalError(null);
+                                    openModal('settle');
+                                  }}
+                                >
+                                  <Handshake size={13} /> Settle
+                                </button>
+                              )}
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+
+            <div className="row-between" style={{ margin: '16px 0 8px' }}>
+              <h3 style={{ margin: 0 }}>Recorded Settlements</h3>
+              {canEdit && activeMembers.length >= 2 && (
+                <button
+                  className="btn btn-sm btn-outline"
+                  onClick={() => {
+                    setSCustomMode(true);
+                    setSFromId(activeMembers[0].id);
+                    setSToId(activeMembers[1].id);
+                    setSAmount('');
+                    setSMethod('gpay');
+                    setModalError(null);
+                    openModal('settle');
+                  }}
+                >
+                  <Plus size={14} /> Record Settlement
+                </button>
+              )}
+            </div>
             {settlements.length === 0 ? (
               <div className="card text-muted">No settlements recorded yet.</div>
             ) : (
@@ -2332,6 +2796,39 @@ export const TripDashboardView: React.FC<{
             </>
           );
         })()}
+
+        {tab === 'notepad' && (
+          <NotepadPanel
+            notes={trip.notepadItems ?? []}
+            currency={cur}
+            memberSuggestions={activeMembers.map((m) => m.fullName)}
+            onSaveNotes={async (nextNotes) => {
+              setTrip({ ...trip, notepadItems: nextNotes });
+              await TripRepository.updateTrip(trip.id, { notepadItems: nextNotes }, userId);
+              await loadBundle(true);
+            }}
+            onConvertToExpense={
+              canEdit
+                ? (n) => {
+                    openExpenseModal();
+                    setETitle(n.title);
+                    if (n.amountPaise && n.amountPaise > 0) {
+                      setEAmount(toEditableAmount(n.amountPaise));
+                    }
+                    if (n.paidBy) {
+                      const matched = activeMembers.find(
+                        (m) => m.fullName.toLowerCase() === n.paidBy!.trim().toLowerCase()
+                      );
+                      if (matched) {
+                        setESource('personal_member');
+                        setEPaidBy(matched.id);
+                      }
+                    }
+                  }
+                : undefined
+            }
+          />
+        )}
       </main>
 
       {canEdit && (
@@ -2341,7 +2838,7 @@ export const TripDashboardView: React.FC<{
       )}
 
       {modal === 'add_member' && (
-        <div className="modal-backdrop" onClick={() => setModal(null)}>
+        <div className="modal-backdrop" onClick={closeModal}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ marginTop: 0 }}>{editingMemberId ? 'Edit Member' : 'Add Trip Member'}</h3>
             {modalError && <p className="text-error">{modalError}</p>}
@@ -2371,7 +2868,7 @@ export const TripDashboardView: React.FC<{
                       actorUserId: userId,
                     });
                   }
-                  setModal(null);
+                  closeModal();
                   await loadBundle();
                 } catch (err) {
                   setModalError(err instanceof Error ? err.message : String(err));
@@ -2431,7 +2928,7 @@ export const TripDashboardView: React.FC<{
                 </div>
               )}
               <div className="row-between">
-                <button type="button" className="btn btn-outline" onClick={() => setModal(null)}>
+                <button type="button" className="btn btn-outline" onClick={closeModal}>
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary">
@@ -2444,7 +2941,7 @@ export const TripDashboardView: React.FC<{
       )}
 
       {modal === 'add_contrib' && (
-        <div className="modal-backdrop" onClick={() => setModal(null)}>
+        <div className="modal-backdrop" onClick={closeModal}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ marginTop: 0 }}>
               {editingContributionId ? 'Edit Contribution' : 'Add Contribution'}
@@ -2475,7 +2972,7 @@ export const TripDashboardView: React.FC<{
                       actorUserId: userId,
                     });
                   }
-                  setModal(null);
+                  closeModal();
                   await loadBundle();
                 } catch (err) {
                   setModalError(err instanceof Error ? err.message : String(err));
@@ -2518,7 +3015,7 @@ export const TripDashboardView: React.FC<{
               <label className="label">Description</label>
               <input className="field" value={cDesc} onChange={(e) => setCDesc(e.target.value)} />
               <div className="row-between">
-                <button type="button" className="btn btn-outline" onClick={() => setModal(null)}>
+                <button type="button" className="btn btn-outline" onClick={closeModal}>
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary">
@@ -2531,7 +3028,7 @@ export const TripDashboardView: React.FC<{
       )}
 
       {modal === 'transfer' && (
-        <div className="modal-backdrop" onClick={() => setModal(null)}>
+        <div className="modal-backdrop" onClick={closeModal}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ marginTop: 0 }}>Internal Account Transfer</h3>
             {modalError && <p className="text-error">{modalError}</p>}
@@ -2547,7 +3044,7 @@ export const TripDashboardView: React.FC<{
                     description: tDesc,
                     actorUserId: userId,
                   });
-                  setModal(null);
+                  closeModal();
                   await loadBundle();
                 } catch (err) {
                   setModalError(err instanceof Error ? err.message : String(err));
@@ -2582,7 +3079,7 @@ export const TripDashboardView: React.FC<{
               <label className="label">Notes (Optional)</label>
               <input className="field" value={tDesc} onChange={(e) => setTDesc(e.target.value)} />
               <div className="row-between">
-                <button type="button" className="btn btn-outline" onClick={() => setModal(null)}>
+                <button type="button" className="btn btn-outline" onClick={closeModal}>
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary">
@@ -2595,7 +3092,7 @@ export const TripDashboardView: React.FC<{
       )}
 
       {modal === 'add_expense' && (
-        <div className="modal-backdrop" onClick={() => setModal(null)}>
+        <div className="modal-backdrop" onClick={closeModal}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ marginTop: 0 }}>{editingExpenseId ? 'Edit Expense' : 'Add Expense'}</h3>
             {modalError && <p className="text-error">{modalError}</p>}
@@ -2626,8 +3123,7 @@ export const TripDashboardView: React.FC<{
                     list="expense-category-list"
                     value={eCategory}
                     onChange={(e) => setECategory(e.target.value)}
-                    placeholder="Select or type category"
-                    required
+                    placeholder="Select or type category (optional)"
                   />
                   <datalist id="expense-category-list">
                     {CATEGORIES.map((c) => (
@@ -2642,10 +3138,13 @@ export const TripDashboardView: React.FC<{
                   <select
                     className="field"
                     value={eSource}
-                    onChange={(e) => setESource(e.target.value as PaymentSource)}
+                    onChange={(e) => setESource(e.target.value as PaymentSource | 'multi_payer')}
                   >
                     <option value="common_fund">Common Group Fund</option>
                     <option value="personal_member">Personal Member</option>
+                    {!editingExpenseId && (
+                      <option value="multi_payer">Multiple Members (Split Payers)</option>
+                    )}
                   </select>
                 </div>
                 <div>
@@ -2678,6 +3177,77 @@ export const TripDashboardView: React.FC<{
                     ))}
                   </select>
                 </>
+              )}
+              {eSource === 'multi_payer' && (
+                <div className="card" style={{ marginBottom: 10, padding: 10 }}>
+                  <div className="row-between" style={{ marginBottom: 8 }}>
+                    <strong style={{ fontSize: 13 }}>Who Paid & How Much?</strong>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      onClick={() => {
+                        const billPaise = eAmount.trim() ? parseToPaise(eAmount) : 0;
+                        if (billPaise <= 0 || activeMembers.length === 0) return;
+                        const selected = activeMembers.filter(
+                          (m) => Number.parseFloat(ePayerAmounts[m.id] || '0') > 0
+                        );
+                        const target =
+                          selected.length >= 2 ? selected : activeMembers.slice(0, Math.min(2, activeMembers.length));
+                        const eq = equalSplit(
+                          billPaise,
+                          target.map((m) => m.id)
+                        );
+                        setEPayerAmounts(
+                          Object.fromEntries(eq.map((s) => [s.memberId, toEditableAmount(s.sharePaise)]))
+                        );
+                      }}
+                    >
+                      Split Payers Equally
+                    </button>
+                  </div>
+                  {activeMembers.map((m) => (
+                    <div
+                      key={m.id}
+                      className="row-between"
+                      style={{ gap: 8, marginBottom: 6 }}
+                    >
+                      <span style={{ fontSize: 13, fontWeight: 600 }}>{m.fullName}</span>
+                      <input
+                        className="field"
+                        type="number"
+                        step="0.01"
+                        placeholder="0"
+                        style={{ width: 130, marginBottom: 0 }}
+                        value={ePayerAmounts[m.id] ?? ''}
+                        onChange={(e) =>
+                          setEPayerAmounts({ ...ePayerAmounts, [m.id]: e.target.value })
+                        }
+                      />
+                    </div>
+                  ))}
+                  {(() => {
+                    const paidSum = activeMembers.reduce((acc, m) => {
+                      const v = Number.parseFloat(ePayerAmounts[m.id] || '0');
+                      return acc + (Number.isFinite(v) && v > 0 ? Math.round(v * 100) : 0);
+                    }, 0);
+                    const billPaise = (() => {
+                      try {
+                        return eAmount.trim() ? parseToPaise(eAmount) : 0;
+                      } catch {
+                        return 0;
+                      }
+                    })();
+                    const matches = billPaise > 0 && paidSum === billPaise;
+                    return (
+                      <div
+                        className={matches ? 'text-success' : 'text-muted'}
+                        style={{ fontSize: 12, fontWeight: 600, marginTop: 4 }}
+                      >
+                        Paid Total: {formatCurrency(paidSum, cur)} / {formatCurrency(billPaise, cur)}
+                      </div>
+                    );
+                  })()}
+                </div>
               )}
               <label className="label">Split Method</label>
               <select
@@ -2748,7 +3318,7 @@ export const TripDashboardView: React.FC<{
               />
 
               <div className="row-between">
-                <button type="button" className="btn btn-outline" onClick={() => setModal(null)}>
+                <button type="button" className="btn btn-outline" onClick={closeModal}>
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary">
@@ -2761,10 +3331,12 @@ export const TripDashboardView: React.FC<{
       )}
 
       {modal === 'settle' && (
-        <div className="modal-backdrop" onClick={() => setModal(null)}>
+        <div className="modal-backdrop" onClick={closeModal}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ marginTop: 0 }}>
-              Settle: {memberNameById[sFromId]} → {memberNameById[sToId]}
+              {sCustomMode
+                ? 'Record Settlement'
+                : `Settle: ${memberNameById[sFromId]} → ${memberNameById[sToId]}`}
             </h3>
             {modalError && <p className="text-error">{modalError}</p>}
             <form
@@ -2772,6 +3344,9 @@ export const TripDashboardView: React.FC<{
                 e.preventDefault();
                 setModalError(null);
                 try {
+                  if (sFromId === sToId) {
+                    throw new Error('Payer and receiver cannot be the same member.');
+                  }
                   await TripRepository.recordSettlement({
                     tripId: trip.id,
                     fromMemberId: sFromId,
@@ -2780,13 +3355,45 @@ export const TripDashboardView: React.FC<{
                     paymentMethod: sMethod,
                     actorUserId: userId,
                   });
-                  setModal(null);
+                  closeModal();
                   await loadBundle();
                 } catch (err) {
                   setModalError(err instanceof Error ? err.message : String(err));
                 }
               }}
             >
+              {sCustomMode && (
+                <div className="grid-2">
+                  <div>
+                    <label className="label">From (Payer)</label>
+                    <select
+                      className="field"
+                      value={sFromId}
+                      onChange={(e) => setSFromId(e.target.value)}
+                    >
+                      {activeMembers.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="label">To (Receiver)</label>
+                    <select
+                      className="field"
+                      value={sToId}
+                      onChange={(e) => setSToId(e.target.value)}
+                    >
+                      {activeMembers.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
               <label className="label">Amount (Full or Partial)</label>
               <input
                 className="field"
@@ -2809,7 +3416,7 @@ export const TripDashboardView: React.FC<{
                 ))}
               </select>
               <div className="row-between">
-                <button type="button" className="btn btn-outline" onClick={() => setModal(null)}>
+                <button type="button" className="btn btn-outline" onClick={closeModal}>
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-teal">
@@ -2822,7 +3429,7 @@ export const TripDashboardView: React.FC<{
       )}
 
       {modal === 'receipt' && activeReceipt && (
-        <div className="modal-backdrop" onClick={() => setModal(null)}>
+        <div className="modal-backdrop" onClick={closeModal}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ marginTop: 0 }}>Cached Receipt ({activeReceipt.fileName})</h3>
             {activeReceipt.dataUrl && (
@@ -2832,7 +3439,7 @@ export const TripDashboardView: React.FC<{
                 style={{ width: '100%', borderRadius: 12, marginBottom: 12 }}
               />
             )}
-            <button className="btn btn-primary" style={{ width: '100%' }} onClick={() => setModal(null)}>
+            <button className="btn btn-primary" style={{ width: '100%' }} onClick={closeModal}>
               Close
             </button>
           </div>

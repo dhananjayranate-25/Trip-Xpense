@@ -15,6 +15,7 @@ import {
 } from '../services/routePlanner';
 import type { BudgetPlan, PlannedBudgetItem } from '../types/models';
 import { formatCurrency, parseToPaise, toEditableAmount } from '../utils/currency';
+import { getCurrentHistoryState, pushAppHistory } from '../utils/navigationHistory';
 import { RouteMap } from './RouteMap';
 
 const PRESETS = [
@@ -37,6 +38,42 @@ export const BudgetPlannerView: React.FC<{
 
   // Create / Rename plan
   const [showPlanModal, setShowPlanModal] = useState(false);
+  const ignoringPopModalRef = React.useRef(false);
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (ignoringPopModalRef.current) {
+        ignoringPopModalRef.current = false;
+        return;
+      }
+      setShowPlanModal(getCurrentHistoryState().modal === 'plan');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const openPlanModal = () => {
+    setShowPlanModal(true);
+    const current = getCurrentHistoryState();
+    if (current.modal !== 'plan') {
+      pushAppHistory({
+        view: current.view,
+        section: current.section,
+        tripId: current.tripId,
+        tab: current.tab,
+        memberId: current.memberId,
+        modal: 'plan',
+      });
+    }
+  };
+
+  const closePlanModal = () => {
+    setShowPlanModal(false);
+    if (getCurrentHistoryState().modal === 'plan') {
+      ignoringPopModalRef.current = true;
+      window.history.back();
+    }
+  };
   const [editingPlan, setEditingPlan] = useState<BudgetPlan | null>(null);
   const [planName, setPlanName] = useState('');
   const [planMemberCount, setPlanMemberCount] = useState('4');
@@ -168,7 +205,7 @@ export const BudgetPlannerView: React.FC<{
               setEditingPlan(null);
               setPlanName('');
               setPlanMemberCount('4');
-              setShowPlanModal(true);
+              openPlanModal();
             }}
           >
             <Plus size={14} /> New Plan
@@ -243,7 +280,7 @@ export const BudgetPlannerView: React.FC<{
                           onClick={() => {
                             setEditingPlan(activePlan);
                             setPlanName(activePlan.tripName);
-                            setShowPlanModal(true);
+                            openPlanModal();
                           }}
                         >
                           <Edit3 size={16} />
@@ -1278,7 +1315,7 @@ export const BudgetPlannerView: React.FC<{
       )}
 
       {showPlanModal && (
-        <div className="modal-backdrop" onClick={() => setShowPlanModal(false)}>
+        <div className="modal-backdrop" onClick={closePlanModal}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ marginTop: 0 }}>
               {editingPlan ? 'Rename Tentative Plan' : 'New Tentative Budget Plan'}
@@ -1310,7 +1347,7 @@ export const BudgetPlannerView: React.FC<{
                   await persistPlan(newPlan);
                   setSelectedPlanId(newPlan.id);
                 }
-                setShowPlanModal(false);
+                closePlanModal();
               }}
             >
               <label className="label">Tentative Trip Name *</label>
@@ -1339,7 +1376,7 @@ export const BudgetPlannerView: React.FC<{
                 <button
                   type="button"
                   className="btn btn-outline"
-                  onClick={() => setShowPlanModal(false)}
+                  onClick={closePlanModal}
                 >
                   Cancel
                 </button>

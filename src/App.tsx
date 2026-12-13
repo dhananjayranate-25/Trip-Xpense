@@ -5,6 +5,7 @@ import { TripRepository } from './data/tripRepository';
 import { getDb } from './db/indexedDb';
 import { syncPendingQueue } from './services/firebaseSync';
 import type { AppUser, Trip } from './types/models';
+import { getCurrentHistoryState, pushAppHistory } from './utils/navigationHistory';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -97,14 +98,35 @@ export const App: React.FC = () => {
       e.preventDefault();
       setInstallPrompt(e as BeforeInstallPromptEvent);
     };
+    const onPopState = () => {
+      const tripId = new URLSearchParams(window.location.search).get('trip');
+      if (!tripId) {
+        setSelectedTrip(null);
+        return;
+      }
+      setSelectedTrip((prev) => {
+        if (prev?.id === tripId) return prev;
+        void getDb().then(async (db) => {
+          const t = await db.get('trips', tripId);
+          if (t && !t.isDeleted) {
+            setSelectedTrip(t);
+          } else {
+            setSelectedTrip(null);
+          }
+        });
+        return prev;
+      });
+    };
 
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('popstate', onPopState);
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('popstate', onPopState);
     };
   }, []);
 
@@ -157,10 +179,21 @@ export const App: React.FC = () => {
     setSelectedTrip(trip);
     const params = new URLSearchParams(window.location.search);
     params.set('trip', trip.id);
-    window.history.replaceState(null, '', `?${params.toString()}`);
+    params.set('tab', 'overview');
+    params.delete('member');
+    params.delete('section');
+    pushAppHistory(
+      { view: 'trip', tripId: trip.id, tab: 'overview', memberId: null },
+      `?${params.toString()}`
+    );
   };
 
   const closeTrip = () => {
+    const current = getCurrentHistoryState();
+    if (current.appDepth > 0) {
+      window.history.go(-current.appDepth);
+      return;
+    }
     setSelectedTrip(null);
     const params = new URLSearchParams(window.location.search);
     params.delete('trip');

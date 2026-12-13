@@ -9,7 +9,6 @@ import {
   LogOut,
   Moon,
   Plus,
-  RefreshCw,
   Settings,
   Sun,
   Trash2,
@@ -19,9 +18,11 @@ import {
 import { TripRepository } from '../data/tripRepository';
 import { computeMemberSummaries, computeTripSummary } from '../domain/financialEngine';
 import { syncPendingQueue } from '../services/firebaseSync';
-import type { AppUser, Trip, TripStatus } from '../types/models';
+import type { AppUser, Trip, TripNoteItem, TripStatus } from '../types/models';
 import { formatCurrency, parseToPaise, SUPPORTED_CURRENCIES, toEditableAmount } from '../utils/currency';
+import { getCurrentHistoryState, pushAppHistory } from '../utils/navigationHistory';
 import { BudgetPlannerView } from './BudgetPlannerView';
+import { NotepadPanel } from './NotepadPanel';
 
 interface TripCardSummary {
   totalContributionsPaise: number;
@@ -59,15 +60,23 @@ export const TripsHomeView: React.FC<{
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<TripStatus | 'all'>('all');
   const [showArchived, setShowArchived] = useState(false);
-  const [showBudgetPlanner, setShowBudgetPlanner] = useState(false);
+  const [homeSection, setHomeSection] = useState<'trips' | 'planner' | 'notepad'>(() => {
+    if (typeof window === 'undefined') return 'trips';
+    const sec = new URLSearchParams(window.location.search).get('section');
+    if (sec === 'planner' || sec === 'notepad') return sec;
+    return 'trips';
+  });
+  const [homeNotepadItems, setHomeNotepadItems] = useState<TripNoteItem[]>([]);
   const [pendingSync, setPendingSync] = useState(0);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [deletedTripUndo, setDeletedTripUndo] = useState<Trip | null>(null);
 
   const [showTripModal, setShowTripModal] = useState(false);
+  const [isSavingTrip, setIsSavingTrip] = useState(false);
   const [editingTrip, setEditingTrip] = useState<Trip | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showAdminModal, setShowAdminModal] = useState(false);
+  const ignoringPopModalRef = React.useRef(false);
   const [adminId, setAdminId] = useState('');
   const [adminPass, setAdminPass] = useState('');
   const [adminError, setAdminError] = useState<string | null>(null);
@@ -75,9 +84,70 @@ export const TripsHomeView: React.FC<{
   const [newAdminPass, setNewAdminPass] = useState('');
   const [credStatus, setCredStatus] = useState<string | null>(null);
 
+  useEffect(() => {
+    const onPopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const sec = params.get('section');
+      setHomeSection(sec === 'planner' ? 'planner' : sec === 'notepad' ? 'notepad' : 'trips');
+      if (ignoringPopModalRef.current) {
+        ignoringPopModalRef.current = false;
+        return;
+      }
+      const modal = getCurrentHistoryState().modal;
+      setShowTripModal(modal === 'trip');
+      setShowSettings(modal === 'settings');
+      setShowAdminModal(modal === 'admin');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const openHomeModal = (modalName: 'trip' | 'settings' | 'admin') => {
+    if (modalName === 'trip') setShowTripModal(true);
+    if (modalName === 'settings') setShowSettings(true);
+    if (modalName === 'admin') setShowAdminModal(true);
+    if (getCurrentHistoryState().modal !== modalName) {
+      pushAppHistory({
+        view: 'home',
+        section: homeSection,
+        modal: modalName,
+      });
+    }
+  };
+
+  const closeHomeModal = (modalName: 'trip' | 'settings' | 'admin') => {
+    if (modalName === 'trip') setShowTripModal(false);
+    if (modalName === 'settings') setShowSettings(false);
+    if (modalName === 'admin') setShowAdminModal(false);
+    if (getCurrentHistoryState().modal === modalName) {
+      ignoringPopModalRef.current = true;
+      window.history.back();
+    }
+  };
+
+  const switchHomeSection = (nextSection: 'trips' | 'planner' | 'notepad') => {
+    if (nextSection === homeSection) return;
+    if (nextSection !== 'trips') {
+      setHomeSection(nextSection);
+      const params = new URLSearchParams(window.location.search);
+      params.set('section', nextSection);
+      pushAppHistory({ view: 'home', section: nextSection }, `?${params.toString()}`);
+      return;
+    }
+    const current = getCurrentHistoryState();
+    if (current.view === 'home' && current.section && current.section !== 'trips' && current.appDepth > 0) {
+      window.history.go(-current.appDepth);
+    } else {
+      setHomeSection('trips');
+      const params = new URLSearchParams(window.location.search);
+      params.delete('section');
+      const qs = params.toString();
+      window.history.replaceState(null, '', qs ? `?${qs}` : window.location.pathname);
+    }
+  };
+
   // Form states
   const [name, setName] = useState('');
-  const [destination, setDestination] = useState('');
   const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [endDate, setEndDate] = useState(() =>
     new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10)
@@ -88,8 +158,12 @@ export const TripsHomeView: React.FC<{
   const [formError, setFormError] = useState<string | null>(null);
 
   const loadData = async () => {
-    const list = await TripRepository.getTrips();
+    const [list, settings] = await Promise.all([
+      TripRepository.getTrips(),
+      TripRepository.getSettings(),
+    ]);
     setTrips(list);
+    setHomeNotepadItems(settings.homeNotepadItems ?? []);
     const pending = await TripRepository.getPendingSyncCount();
     setPendingSync(pending);
 
@@ -140,32 +214,32 @@ export const TripsHomeView: React.FC<{
   const openCreateModal = () => {
     setEditingTrip(null);
     setName('');
-    setDestination('');
     setStartDate(new Date().toISOString().slice(0, 10));
     setEndDate(new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10));
     setCurrency('INR');
     setBudgetStr('');
     setDescription('');
     setFormError(null);
-    setShowTripModal(true);
+    openHomeModal('trip');
   };
 
   const openEditModal = (t: Trip) => {
     setEditingTrip(t);
     setName(t.name);
-    setDestination(t.destination);
     setStartDate(new Date(t.startDate).toISOString().slice(0, 10));
     setEndDate(new Date(t.endDate).toISOString().slice(0, 10));
     setCurrency(t.currency);
     setBudgetStr(t.budgetPaise ? toEditableAmount(t.budgetPaise) : '');
     setDescription(t.description);
     setFormError(null);
-    setShowTripModal(true);
+    openHomeModal('trip');
   };
 
   const handleSaveTrip = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingTrip) return;
     setFormError(null);
+    setIsSavingTrip(true);
     try {
       const budgetPaise = budgetStr.trim() ? parseToPaise(budgetStr) : undefined;
       const startMs = new Date(startDate).getTime();
@@ -175,7 +249,7 @@ export const TripsHomeView: React.FC<{
           editingTrip.id,
           {
             name,
-            destination,
+            destination: editingTrip.destination,
             startDate: startMs,
             endDate: endMs,
             description,
@@ -187,7 +261,7 @@ export const TripsHomeView: React.FC<{
       } else {
         await TripRepository.createTrip({
           name,
-          destination,
+          destination: '',
           startDate: startMs,
           endDate: endMs,
           description,
@@ -197,13 +271,16 @@ export const TripsHomeView: React.FC<{
           creatorName: user.displayName,
         });
       }
-      setShowTripModal(false);
-      await loadData();
-      if (isOnline) {
-        void syncPendingQueue(true).then(() => loadData());
-      }
+      closeHomeModal('trip');
+      void loadData().then(() => {
+        if (isOnline) {
+          void syncPendingQueue(true).then(() => loadData());
+        }
+      });
     } catch (err) {
       setFormError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsSavingTrip(false);
     }
   };
 
@@ -248,7 +325,7 @@ export const TripsHomeView: React.FC<{
           <button className="icon-btn" onClick={onToggleTheme} title="Toggle Theme">
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
-          <button className="icon-btn" onClick={() => setShowSettings(true)} title="Settings">
+          <button className="icon-btn" onClick={() => openHomeModal('settings')} title="Settings">
             <Settings size={18} />
           </button>
           {isReadOnly ? (
@@ -258,7 +335,7 @@ export const TripsHomeView: React.FC<{
                 setAdminId('');
                 setAdminPass('');
                 setAdminError(null);
-                setShowAdminModal(true);
+                openHomeModal('admin');
               }}
               title="Admin Login"
             >
@@ -275,33 +352,6 @@ export const TripsHomeView: React.FC<{
           )}
         </div>
       </header>
-
-      <div className={`status-banner ${isOnline ? 'online' : 'offline'}`}>
-        <span>
-          {isReadOnly ? 'View-Only Mode' : 'Admin Mode'} •{' '}
-          {isOnline
-            ? `Online (${pendingSync} pending)`
-            : `Offline (${pendingSync} queued)`}
-        </span>
-        <div style={{ display: 'flex', gap: 6 }}>
-          {isReadOnly && (
-            <button
-              className="btn btn-sm btn-primary"
-              onClick={() => {
-                setAdminId('');
-                setAdminPass('');
-                setAdminError(null);
-                setShowAdminModal(true);
-              }}
-            >
-              <Unlock size={12} /> Admin
-            </button>
-          )}
-          <button className="btn btn-sm btn-outline" onClick={handleSync}>
-            <RefreshCw size={12} /> Sync
-          </button>
-        </div>
-      </div>
 
       {syncMessage && (
         <div className="card" style={{ margin: '10px 16px 0', padding: '10px 14px', fontSize: 12 }}>
@@ -334,26 +384,35 @@ export const TripsHomeView: React.FC<{
 
       <main className="content">
         <div
-          className="grid-2"
-          style={{ marginBottom: 12 }}
+          style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}
         >
           <button
             type="button"
-            className={`btn ${!showBudgetPlanner ? 'btn-primary' : 'btn-outline'}`}
-            onClick={() => setShowBudgetPlanner(false)}
+            className={`btn ${homeSection === 'trips' ? 'btn-primary' : 'btn-outline'}`}
+            style={{ flex: 1, minWidth: 95 }}
+            onClick={() => switchHomeSection('trips')}
           >
             Trips ({trips.filter((t) => !t.isArchived).length})
           </button>
           <button
             type="button"
-            className={`btn ${showBudgetPlanner ? 'btn-teal' : 'btn-outline'}`}
-            onClick={() => setShowBudgetPlanner(true)}
+            className={`btn ${homeSection === 'planner' ? 'btn-teal' : 'btn-outline'}`}
+            style={{ flex: 1, minWidth: 120 }}
+            onClick={() => switchHomeSection('planner')}
           >
-            Budget Planner (All Members)
+            Budget Planner
+          </button>
+          <button
+            type="button"
+            className={`btn ${homeSection === 'notepad' ? 'btn-teal' : 'btn-outline'}`}
+            style={{ flex: 1, minWidth: 100 }}
+            onClick={() => switchHomeSection('notepad')}
+          >
+            Notepad ({homeNotepadItems.filter((n) => !n.isDone).length})
           </button>
         </div>
 
-        {!showBudgetPlanner && (
+        {homeSection === 'trips' && (
           <>
             <input
               className="field"
@@ -385,8 +444,22 @@ export const TripsHomeView: React.FC<{
           </>
         )}
 
-        {showBudgetPlanner ? (
+        {homeSection === 'planner' ? (
           <BudgetPlannerView isReadOnly={false} isOnline={isOnline} />
+        ) : homeSection === 'notepad' ? (
+          <NotepadPanel
+            notes={homeNotepadItems}
+            currency={user.defaultCurrency || 'INR'}
+            onSaveNotes={async (nextNotes) => {
+              setHomeNotepadItems(nextNotes);
+              await TripRepository.saveHomeNotepadItems(nextNotes);
+              const pending = await TripRepository.getPendingSyncCount();
+              setPendingSync(pending);
+              if (isOnline) {
+                void syncPendingQueue(true).then(() => loadData());
+              }
+            }}
+          />
         ) : filtered.length === 0 ? (
           <div className="card" style={{ textAlign: 'center', padding: 36 }}>
             <h3 style={{ margin: '0 0 6px' }}>No trips yet</h3>
@@ -408,7 +481,8 @@ export const TripsHomeView: React.FC<{
                   <div>
                     <strong style={{ fontSize: 16 }}>{t.name}</strong>
                     <div className="text-muted">
-                      {t.destination} • {new Date(t.startDate).toLocaleDateString()} –{' '}
+                      {t.destination ? `${t.destination} • ` : ''}
+                      {new Date(t.startDate).toLocaleDateString()} –{' '}
                       {new Date(t.endDate).toLocaleDateString()}
                     </div>
                   </div>
@@ -476,14 +550,14 @@ export const TripsHomeView: React.FC<{
         )}
       </main>
 
-      {!isReadOnly && !showBudgetPlanner && (
+      {!isReadOnly && homeSection === 'trips' && (
         <button className="fab" onClick={openCreateModal}>
           <Plus size={18} /> New Trip
         </button>
       )}
 
       {showTripModal && (
-        <div className="modal-backdrop" onClick={() => setShowTripModal(false)}>
+        <div className="modal-backdrop" onClick={() => closeHomeModal('trip')}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ marginTop: 0 }}>{editingTrip ? 'Edit Trip' : 'Create New Trip'}</h3>
             {formError && <p className="text-error">{formError}</p>}
@@ -493,13 +567,6 @@ export const TripsHomeView: React.FC<{
                 className="field"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                required
-              />
-              <label className="label">Destination *</label>
-              <input
-                className="field"
-                value={destination}
-                onChange={(e) => setDestination(e.target.value)}
                 required
               />
               <div className="grid-2">
@@ -560,12 +627,16 @@ export const TripsHomeView: React.FC<{
                 <button
                   type="button"
                   className="btn btn-outline"
-                  onClick={() => setShowTripModal(false)}
+                  onClick={() => closeHomeModal('trip')}
                 >
                   Cancel
                 </button>
-                <button type="submit" className="btn btn-primary">
-                  {editingTrip ? 'Save Changes' : 'Create Trip'}
+                <button type="submit" className="btn btn-primary" disabled={isSavingTrip}>
+                  {isSavingTrip
+                    ? 'Saving...'
+                    : editingTrip
+                      ? 'Save Changes'
+                      : 'Create Trip'}
                 </button>
               </div>
             </form>
@@ -574,7 +645,7 @@ export const TripsHomeView: React.FC<{
       )}
 
       {showSettings && (
-        <div className="modal-backdrop" onClick={() => setShowSettings(false)}>
+        <div className="modal-backdrop" onClick={() => closeHomeModal('settings')}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ marginTop: 0 }}>Settings & Backup</h3>
             <div className="card">
@@ -607,7 +678,7 @@ export const TripsHomeView: React.FC<{
                     try {
                       const text = await file.text();
                       const count = await TripRepository.importAllJson(text);
-                      setShowSettings(false);
+                      closeHomeModal('settings');
                       setSyncMessage(`Restored ${count} records from backup.`);
                       await loadData();
                       if (isOnline) void syncPendingQueue(true).then(() => loadData());
@@ -671,7 +742,7 @@ export const TripsHomeView: React.FC<{
             <button
               className="btn btn-primary"
               style={{ width: '100%' }}
-              onClick={() => setShowSettings(false)}
+              onClick={() => closeHomeModal('settings')}
             >
               Close
             </button>
@@ -680,7 +751,7 @@ export const TripsHomeView: React.FC<{
       )}
 
       {showAdminModal && (
-        <div className="modal-backdrop" onClick={() => setShowAdminModal(false)}>
+        <div className="modal-backdrop" onClick={() => closeHomeModal('admin')}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ marginTop: 0 }}>Admin Login</h3>
             <p className="text-muted">
@@ -693,7 +764,7 @@ export const TripsHomeView: React.FC<{
                 setAdminError(null);
                 const ok = await onAdminLogin(adminId, adminPass);
                 if (ok) {
-                  setShowAdminModal(false);
+                  closeHomeModal('admin');
                 } else {
                   setAdminError('Invalid Admin ID or Password.');
                 }
@@ -720,7 +791,7 @@ export const TripsHomeView: React.FC<{
                 <button
                   type="button"
                   className="btn btn-outline"
-                  onClick={() => setShowAdminModal(false)}
+                  onClick={() => closeHomeModal('admin')}
                 >
                   Cancel
                 </button>

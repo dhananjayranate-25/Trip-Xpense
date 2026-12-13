@@ -12,7 +12,8 @@ export const CategoryDonutChart: React.FC<{ expenses: Expense[]; currency: strin
   const totals: Record<string, number> = {};
   let grandTotal = 0;
   for (const e of expenses) {
-    totals[e.category] = (totals[e.category] ?? 0) + e.amountPaise;
+    const cat = e.category.trim() || 'Uncategorized';
+    totals[cat] = (totals[cat] ?? 0) + e.amountPaise;
     grandTotal += e.amountPaise;
   }
 

@@ -123,6 +123,20 @@ export const TripRepository = {
       adminPassword: updated.adminPassword,
       defaultCurrency: updated.defaultCurrency,
       theme: updated.theme,
+      homeNotepadItems: updated.homeNotepadItems,
+      updatedAt: updated.updatedAt,
+    });
+  },
+
+  async saveHomeNotepadItems(items: Trip['notepadItems']): Promise<void> {
+    const updated = await this.saveSettings({ homeNotepadItems: items ?? [] });
+    await enqueueSync('settings', 'app_settings', 'upsert', {
+      id: 'app_settings',
+      adminId: updated.adminId,
+      adminPassword: updated.adminPassword,
+      defaultCurrency: updated.defaultCurrency,
+      theme: updated.theme,
+      homeNotepadItems: updated.homeNotepadItems,
       updatedAt: updated.updatedAt,
     });
   },
@@ -279,6 +293,7 @@ export const TripRepository = {
         | 'budgetPaise'
         | 'plannedBudgetItems'
         | 'plannedRoutePlan'
+        | 'notepadItems'
         | 'status'
         | 'isArchived'
         | 'isLocked'

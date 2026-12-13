@@ -50,6 +50,17 @@ export interface BudgetPlan {
   updatedAt: number;
 }
 
+export interface TripNoteItem {
+  id: string;
+  title: string;
+  amountPaise?: number;
+  paidBy?: string;
+  note?: string;
+  isDone: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface Trip {
   id: string;
   name: string;
@@ -62,6 +73,7 @@ export interface Trip {
   budgetPaise?: number;
   plannedBudgetItems?: PlannedBudgetItem[];
   plannedRoutePlan?: RoutePlanSummary;
+  notepadItems?: TripNoteItem[];
   isArchived: boolean;
   isLocked: boolean;
   isDeleted: boolean;
@@ -235,5 +247,6 @@ export interface AppSettings {
   isAdminUnlocked?: boolean;
   adminId?: string;
   adminPassword?: string;
+  homeNotepadItems?: TripNoteItem[];
   updatedAt: number;
 }

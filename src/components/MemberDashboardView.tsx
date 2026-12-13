@@ -1,5 +1,5 @@
-import React from 'react';
-import { ArrowLeft, FileDown, Share2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowLeft, FileDown, Info, Share2 } from 'lucide-react';
 import type { MemberFinancialSummary } from '../domain/financialEngine';
 import { exportMemberPdf } from '../services/pdfReports';
 import type { Contribution, Expense, ExpenseSplit, Trip } from '../types/models';
@@ -11,8 +11,10 @@ export const MemberDashboardView: React.FC<{
   contributions: Contribution[];
   expenses: Expense[];
   splits: ExpenseSplit[];
+  memberNameById?: Record<string, string>;
   onBack: () => void;
-}> = ({ trip, member, contributions, expenses, splits, onBack }) => {
+}> = ({ trip, member, contributions, expenses, splits, memberNameById = {}, onBack }) => {
+  const [expandedSplitExpenseId, setExpandedSplitExpenseId] = useState<string | null>(null);
   const cur = trip.currency;
   const memberContribs = contributions.filter((c) => c.memberId === member.memberId);
   const personalExpenses = expenses.filter(
@@ -45,6 +47,8 @@ export const MemberDashboardView: React.FC<{
                 member,
                 contributions: memberContribs,
                 splits: memberSplits,
+                allSplits: splits,
+                memberNameById,
                 expenseById,
                 action: 'download',
               })
@@ -61,6 +65,8 @@ export const MemberDashboardView: React.FC<{
                 member,
                 contributions: memberContribs,
                 splits: memberSplits,
+                allSplits: splits,
+                memberNameById,
                 expenseById,
                 action: 'share',
               })
@@ -135,15 +141,61 @@ export const MemberDashboardView: React.FC<{
         ) : (
           memberSplits.map((s) => {
             const exp = expenseById[s.expenseId];
+            const expSplits = splits.filter((x) => x.expenseId === s.expenseId);
+            const isExpanded = expandedSplitExpenseId === s.expenseId;
             return (
-              <div key={s.id} className="card row-between">
-                <div>
-                  <strong>{exp?.title ?? 'Expense'}</strong>
-                  <div className="text-muted">
-                    Total Bill: {exp ? formatCurrency(exp.amountPaise, cur) : '-'}
+              <div key={s.id} className="card">
+                <div className="row-between">
+                  <div>
+                    <strong>{exp?.title ?? 'Expense'}</strong>
+                    <div
+                      className="text-muted"
+                      style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
+                    >
+                      <span>
+                        Total Bill:{' '}
+                        {exp
+                          ? expSplits.length > 0
+                            ? `${formatCurrency(exp.amountPaise, cur)} / ${expSplits.length}`
+                            : formatCurrency(exp.amountPaise, cur)
+                          : '-'}
+                      </span>
+                      {expSplits.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          style={{ padding: '2px 6px', fontSize: 11 }}
+                          title="Show included members"
+                          onClick={() =>
+                            setExpandedSplitExpenseId(isExpanded ? null : s.expenseId)
+                          }
+                        >
+                          <Info size={12} /> {expSplits.length}
+                        </button>
+                      )}
+                    </div>
                   </div>
+                  <strong>{formatCurrency(s.sharePaise, cur)}</strong>
                 </div>
-                <strong>{formatCurrency(s.sharePaise, cur)}</strong>
+                {isExpanded && expSplits.length > 0 && (
+                  <div
+                    className="text-muted"
+                    style={{
+                      marginTop: 8,
+                      paddingTop: 8,
+                      borderTop: '1px solid var(--border)',
+                      fontSize: 12,
+                    }}
+                  >
+                    <strong>Included ({expSplits.length}): </strong>
+                    {expSplits
+                      .map(
+                        (x) =>
+                          `${memberNameById[x.memberId] ?? 'Member'} (${formatCurrency(x.sharePaise, cur)})`
+                      )
+                      .join(', ')}
+                  </div>
+                )}
               </div>
             );
           })

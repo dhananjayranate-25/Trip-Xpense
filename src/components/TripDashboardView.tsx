@@ -37,10 +37,10 @@ import {
   computeShortestRoute,
   formatDuration,
   recalculateRouteFuel,
-  searchPlaceSuggestions,
   switchRouteOption,
-  type PlaceSuggestion,
+  type RoutePreference,
 } from '../services/routePlanner';
+import { LocationSearchInput } from './LocationSearchInput';
 import { RouteMap } from './RouteMap';
 import type {
   Account,
@@ -310,8 +310,7 @@ export const TripDashboardView: React.FC<{
   const [trPetrolPrice, setTrPetrolPrice] = useState('105');
   const [trLoading, setTrLoading] = useState(false);
   const [trError, setTrError] = useState<string | null>(null);
-  const [trStartSugs, setTrStartSugs] = useState<PlaceSuggestion[]>([]);
-  const [trStopSugs, setTrStopSugs] = useState<PlaceSuggestion[]>([]);
+  const [trPreference, setTrPreference] = useState<RoutePreference>('shortest');
 
   // Settle state
   const [sCustomMode, setSCustomMode] = useState(false);
@@ -368,28 +367,6 @@ export const TripDashboardView: React.FC<{
   useEffect(() => {
     void loadBundle(true);
   }, [tripId]);
-
-  useEffect(() => {
-    if (trStart.trim().length < 3) {
-      setTrStartSugs([]);
-      return;
-    }
-    const t = setTimeout(() => {
-      void searchPlaceSuggestions(trStart).then(setTrStartSugs);
-    }, 350);
-    return () => clearTimeout(t);
-  }, [trStart]);
-
-  useEffect(() => {
-    if (trStopInput.trim().length < 3) {
-      setTrStopSugs([]);
-      return;
-    }
-    const t = setTimeout(() => {
-      void searchPlaceSuggestions(trStopInput).then(setTrStopSugs);
-    }, 350);
-    return () => clearTimeout(t);
-  }, [trStopInput]);
 
   if (!trip) {
     return (
@@ -2318,84 +2295,82 @@ export const TripDashboardView: React.FC<{
                   <>
                     {trError && <p className="text-error">{trError}</p>}
                     <label className="label">Starting Point</label>
-                    <input
-                      className="field"
+                    <LocationSearchInput
                       value={trStart}
-                      onChange={(e) => setTrStart(e.target.value)}
-                      placeholder="e.g. Pune"
+                      onChange={setTrStart}
+                      onSelect={(sg) => setTrStart(sg.label)}
+                      placeholder="e.g. Pune, Ujjain, Mumbai Airport"
                     />
-                    {trStartSugs.length > 0 && (
-                      <div className="card" style={{ padding: 6, marginTop: -6, marginBottom: 10 }}>
-                        {trStartSugs.map((sg, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            style={{ width: '100%', justifyContent: 'flex-start', border: 'none' }}
-                            onClick={() => {
-                              cacheSelectedPlace(sg);
-                              setTrStart(sg.label);
-                              setTrStartSugs([]);
-                            }}
-                          >
-                            {sg.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
                     <label className="label">Add Spot to Visit</label>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <input
-                        className="field"
-                        value={trStopInput}
-                        onChange={(e) => setTrStopInput(e.target.value)}
-                        placeholder="e.g. Lonavala, Alibaug"
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-outline"
-                        style={{ height: 42 }}
-                        onClick={() => {
-                          if (!trStopInput.trim()) return;
-                          setTrStops([...trStops, trStopInput.trim()]);
-                          setTrStopInput('');
-                          setTrStopSugs([]);
-                        }}
-                      >
-                        <Plus size={16} />
-                      </button>
-                    </div>
-                    {trStopSugs.length > 0 && (
-                      <div className="card" style={{ padding: 6, marginTop: -6, marginBottom: 10 }}>
-                        {trStopSugs.map((sg, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            style={{ width: '100%', justifyContent: 'flex-start', border: 'none' }}
-                            onClick={() => {
-                              cacheSelectedPlace(sg);
-                              setTrStops([...trStops, sg.label]);
-                              setTrStopInput('');
-                              setTrStopSugs([]);
-                            }}
-                          >
-                            + {sg.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                    <LocationSearchInput
+                      clearOnSelect
+                      value={trStopInput}
+                      onChange={setTrStopInput}
+                      onSelect={(sg) => {
+                        setTrStops((prev) => [...prev, sg.label]);
+                      }}
+                      placeholder="e.g. Mahakaleshwar Temple, Lonavala, Goa Beach"
+                      rightAction={
+                        <button
+                          type="button"
+                          className="btn btn-outline"
+                          style={{ height: 42, marginBottom: 8 }}
+                          onClick={() => {
+                            if (!trStopInput.trim()) return;
+                            setTrStops([...trStops, trStopInput.trim()]);
+                            setTrStopInput('');
+                          }}
+                        >
+                          <Plus size={16} />
+                        </button>
+                      }
+                    />
                     {trStops.length > 0 && (
                       <div className="chip-row" style={{ marginBottom: 10 }}>
                         {trStops.map((s, idx) => (
-                          <button
-                            key={idx}
-                            type="button"
+                          <div
+                            key={`${s}-${idx}`}
                             className="chip active"
-                            onClick={() => setTrStops(trStops.filter((_, i) => i !== idx))}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
                           >
-                            {s} ×
-                          </button>
+                            <span>{idx + 1}. {s}</span>
+                            {idx > 0 && (
+                              <button
+                                type="button"
+                                title="Move stop earlier"
+                                onClick={() => {
+                                  const next = [...trStops];
+                                  [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                                  setTrStops(next);
+                                }}
+                                style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, fontWeight: 700 }}
+                              >
+                                ←
+                              </button>
+                            )}
+                            {idx < trStops.length - 1 && (
+                              <button
+                                type="button"
+                                title="Move stop later"
+                                onClick={() => {
+                                  const next = [...trStops];
+                                  [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                                  setTrStops(next);
+                                }}
+                                style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, fontWeight: 700 }}
+                              >
+                                →
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              title="Remove stop"
+                              onClick={() => setTrStops(trStops.filter((_, i) => i !== idx))}
+                              style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, fontWeight: 700 }}
+                            >
+                              ×
+                            </button>
+                          </div>
                         ))}
                       </div>
                     )}
@@ -2422,14 +2397,32 @@ export const TripDashboardView: React.FC<{
                       </div>
                     </div>
                     <div className="row-between" style={{ marginBottom: 10 }}>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
-                        <input
-                          type="checkbox"
-                          checked={trReturn}
-                          onChange={(e) => setTrReturn(e.target.checked)}
-                        />
-                        Round Trip
-                      </label>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+                          <input
+                            type="checkbox"
+                            checked={trReturn}
+                            onChange={(e) => setTrReturn(e.target.checked)}
+                          />
+                          Round Trip
+                        </label>
+                        <select
+                          aria-label="Route optimization preference"
+                          value={trPreference}
+                          onChange={(e) => setTrPreference(e.target.value as RoutePreference)}
+                          style={{
+                            fontSize: 12,
+                            padding: '4px 8px',
+                            borderRadius: 8,
+                            border: '1px solid var(--border)',
+                            background: 'var(--surface-alt)',
+                            color: 'var(--text)',
+                          }}
+                        >
+                          <option value="shortest">Shortest Distance</option>
+                          <option value="fastest">Fastest Time</option>
+                        </select>
+                      </div>
                       <button
                         type="button"
                         className="btn btn-primary"
@@ -2458,6 +2451,7 @@ export const TripDashboardView: React.FC<{
                             const sameRouteAsSaved =
                               rp &&
                               (rp.alternatives?.length ?? 0) > 0 &&
+                              (rp.routePreference ?? 'shortest') === trPreference &&
                               rp.startSpot.trim().toLowerCase() === startToUse.trim().toLowerCase() &&
                               rp.returnToStart === trReturn &&
                               rp.stops.length === stopsToUse.length &&
@@ -2473,6 +2467,7 @@ export const TripDashboardView: React.FC<{
                                   returnToStart: trReturn,
                                   mileageKmPerL: mileageNum,
                                   petrolPricePerL: priceNum,
+                                  routePreference: trPreference,
                                 });
                             await TripRepository.updateTrip(
                               trip.id,
@@ -2502,7 +2497,41 @@ export const TripDashboardView: React.FC<{
                       border: '1px solid var(--border)',
                     }}
                   >
-                    <RouteMap routePlan={trip.plannedRoutePlan} />
+                    <RouteMap
+                      routePlan={trip.plannedRoutePlan}
+                      onAddWaypoint={
+                        !canEdit
+                          ? undefined
+                          : async (place) => {
+                              cacheSelectedPlace(place);
+                              const rp = trip.plannedRoutePlan!;
+                              const nextStops = [...rp.stops, place.label];
+                              setTrStops(nextStops);
+                              setTrLoading(true);
+                              setTrError(null);
+                              try {
+                                const updated = await computeShortestRoute({
+                                  startSpot: rp.startSpot,
+                                  stops: nextStops,
+                                  returnToStart: rp.returnToStart,
+                                  mileageKmPerL: rp.mileageKmPerL,
+                                  petrolPricePerL: rp.petrolPricePerL,
+                                  routePreference: rp.routePreference ?? trPreference,
+                                });
+                                await TripRepository.updateTrip(
+                                  trip.id,
+                                  { plannedRoutePlan: updated },
+                                  userId
+                                );
+                                await loadBundle();
+                              } catch (err) {
+                                setTrError(err instanceof Error ? err.message : String(err));
+                              } finally {
+                                setTrLoading(false);
+                              }
+                            }
+                      }
+                    />
 
                     {(trip.plannedRoutePlan.alternatives?.length ?? 0) > 1 && (
                       <div style={{ marginBottom: 10 }}>

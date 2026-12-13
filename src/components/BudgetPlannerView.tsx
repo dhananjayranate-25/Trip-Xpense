@@ -9,13 +9,13 @@ import {
   computeShortestRoute,
   formatDuration,
   recalculateRouteFuel,
-  searchPlaceSuggestions,
   switchRouteOption,
-  type PlaceSuggestion,
+  type RoutePreference,
 } from '../services/routePlanner';
 import type { BudgetPlan, PlannedBudgetItem } from '../types/models';
 import { formatCurrency, parseToPaise, toEditableAmount } from '../utils/currency';
 import { getCurrentHistoryState, pushAppHistory } from '../utils/navigationHistory';
+import { LocationSearchInput } from './LocationSearchInput';
 import { RouteMap } from './RouteMap';
 
 const PRESETS = [
@@ -97,8 +97,7 @@ export const BudgetPlannerView: React.FC<{
   const [rPetrolPrice, setRPetrolPrice] = useState('105');
   const [rLoading, setRLoading] = useState(false);
   const [rError, setRError] = useState<string | null>(null);
-  const [startSuggestions, setStartSuggestions] = useState<PlaceSuggestion[]>([]);
-  const [stopSuggestions, setStopSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [rPreference, setRPreference] = useState<RoutePreference>('shortest');
 
   // Days / Nights Stay & Food calculator
   const [sDays, setSDays] = useState('3');
@@ -127,28 +126,6 @@ export const BudgetPlannerView: React.FC<{
       });
     }
   }, [isOnline]);
-
-  useEffect(() => {
-    if (rStart.trim().length < 3) {
-      setStartSuggestions([]);
-      return;
-    }
-    const t = setTimeout(() => {
-      void searchPlaceSuggestions(rStart).then(setStartSuggestions);
-    }, 350);
-    return () => clearTimeout(t);
-  }, [rStart]);
-
-  useEffect(() => {
-    if (rStopInput.trim().length < 3) {
-      setStopSuggestions([]);
-      return;
-    }
-    const t = setTimeout(() => {
-      void searchPlaceSuggestions(rStopInput).then(setStopSuggestions);
-    }, 350);
-    return () => clearTimeout(t);
-  }, [rStopInput]);
 
   const persistPlan = async (plan: BudgetPlan) => {
     await TripRepository.saveBudgetPlan(plan);
@@ -684,101 +661,83 @@ export const BudgetPlannerView: React.FC<{
                   <>
                     {rError && <p className="text-error">{rError}</p>}
                     <label className="label">Starting Point</label>
-                    <input
-                      className="field"
+                    <LocationSearchInput
                       value={rStart}
-                      onChange={(e) => setRStart(e.target.value)}
-                      placeholder="e.g. Pune"
+                      onChange={setRStart}
+                      onSelect={(sg) => setRStart(sg.label)}
+                      placeholder="e.g. Pune, Ujjain, Mumbai Airport"
                     />
-                    {startSuggestions.length > 0 && (
-                      <div
-                        className="card"
-                        style={{ padding: 6, marginTop: -6, marginBottom: 10 }}
-                      >
-                        {startSuggestions.map((sg, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            style={{
-                              width: '100%',
-                              justifyContent: 'flex-start',
-                              border: 'none',
-                              textAlign: 'left',
-                            }}
-                            onClick={() => {
-                              cacheSelectedPlace(sg);
-                              setRStart(sg.label);
-                              setStartSuggestions([]);
-                            }}
-                          >
-                            {sg.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
                     <label className="label">Add Spot to Visit</label>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <input
-                        className="field"
-                        value={rStopInput}
-                        onChange={(e) => setRStopInput(e.target.value)}
-                        placeholder="e.g. Lonavala, Alibaug, Mahabaleshwar"
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-outline"
-                        style={{ height: 42 }}
-                        onClick={() => {
-                          if (!rStopInput.trim()) return;
-                          setRStops([...rStops, rStopInput.trim()]);
-                          setRStopInput('');
-                          setStopSuggestions([]);
-                        }}
-                      >
-                        <Plus size={16} />
-                      </button>
-                    </div>
-                    {stopSuggestions.length > 0 && (
-                      <div
-                        className="card"
-                        style={{ padding: 6, marginTop: -6, marginBottom: 10 }}
-                      >
-                        {stopSuggestions.map((sg, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            style={{
-                              width: '100%',
-                              justifyContent: 'flex-start',
-                              border: 'none',
-                              textAlign: 'left',
-                            }}
-                            onClick={() => {
-                              cacheSelectedPlace(sg);
-                              setRStops([...rStops, sg.label]);
-                              setRStopInput('');
-                              setStopSuggestions([]);
-                            }}
-                          >
-                            + {sg.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                    <LocationSearchInput
+                      clearOnSelect
+                      value={rStopInput}
+                      onChange={setRStopInput}
+                      onSelect={(sg) => {
+                        setRStops((prev) => [...prev, sg.label]);
+                      }}
+                      placeholder="e.g. Mahakaleshwar Temple, Lonavala, Goa Beach"
+                      rightAction={
+                        <button
+                          type="button"
+                          className="btn btn-outline"
+                          style={{ height: 42, marginBottom: 8 }}
+                          onClick={() => {
+                            if (!rStopInput.trim()) return;
+                            setRStops([...rStops, rStopInput.trim()]);
+                            setRStopInput('');
+                          }}
+                        >
+                          <Plus size={16} />
+                        </button>
+                      }
+                    />
 
                     {rStops.length > 0 && (
                       <div className="chip-row" style={{ marginBottom: 10 }}>
                         {rStops.map((s, idx) => (
-                          <button
-                            key={idx}
-                            type="button"
+                          <div
+                            key={`${s}-${idx}`}
                             className="chip active"
-                            onClick={() => setRStops(rStops.filter((_, i) => i !== idx))}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
                           >
-                            {s} ×
-                          </button>
+                            <span>{idx + 1}. {s}</span>
+                            {idx > 0 && (
+                              <button
+                                type="button"
+                                title="Move stop earlier"
+                                onClick={() => {
+                                  const next = [...rStops];
+                                  [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                                  setRStops(next);
+                                }}
+                                style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, fontWeight: 700 }}
+                              >
+                                ←
+                              </button>
+                            )}
+                            {idx < rStops.length - 1 && (
+                              <button
+                                type="button"
+                                title="Move stop later"
+                                onClick={() => {
+                                  const next = [...rStops];
+                                  [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                                  setRStops(next);
+                                }}
+                                style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, fontWeight: 700 }}
+                              >
+                                →
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              title="Remove stop"
+                              onClick={() => setRStops(rStops.filter((_, i) => i !== idx))}
+                              style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, fontWeight: 700 }}
+                            >
+                              ×
+                            </button>
+                          </div>
                         ))}
                       </div>
                     )}
@@ -807,14 +766,32 @@ export const BudgetPlannerView: React.FC<{
                     </div>
 
                     <div className="row-between" style={{ marginBottom: 10 }}>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
-                        <input
-                          type="checkbox"
-                          checked={rReturn}
-                          onChange={(e) => setRReturn(e.target.checked)}
-                        />
-                        Round Trip (Return to Start)
-                      </label>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+                          <input
+                            type="checkbox"
+                            checked={rReturn}
+                            onChange={(e) => setRReturn(e.target.checked)}
+                          />
+                          Round Trip (Return to Start)
+                        </label>
+                        <select
+                          aria-label="Route optimization preference"
+                          value={rPreference}
+                          onChange={(e) => setRPreference(e.target.value as RoutePreference)}
+                          style={{
+                            fontSize: 12,
+                            padding: '4px 8px',
+                            borderRadius: 8,
+                            border: '1px solid var(--border)',
+                            background: 'var(--surface-alt)',
+                            color: 'var(--text)',
+                          }}
+                        >
+                          <option value="shortest">Shortest Distance</option>
+                          <option value="fastest">Fastest Time</option>
+                        </select>
+                      </div>
                       <button
                         type="button"
                         className="btn btn-primary"
@@ -843,6 +820,7 @@ export const BudgetPlannerView: React.FC<{
                             const sameRouteAsSaved =
                               rp &&
                               (rp.alternatives?.length ?? 0) > 0 &&
+                              (rp.routePreference ?? 'shortest') === rPreference &&
                               rp.startSpot.trim().toLowerCase() === startToUse.trim().toLowerCase() &&
                               rp.returnToStart === rReturn &&
                               rp.stops.length === stopsToUse.length &&
@@ -858,6 +836,7 @@ export const BudgetPlannerView: React.FC<{
                                   returnToStart: rReturn,
                                   mileageKmPerL: mileageNum,
                                   petrolPricePerL: priceNum,
+                                  routePreference: rPreference,
                                 });
                             await persistPlan({ ...activePlan, routePlan: summary });
                           } catch (err) {
@@ -883,7 +862,36 @@ export const BudgetPlannerView: React.FC<{
                       border: '1px solid var(--border)',
                     }}
                   >
-                    <RouteMap routePlan={activePlan.routePlan} />
+                    <RouteMap
+                      routePlan={activePlan.routePlan}
+                      onAddWaypoint={
+                        isReadOnly
+                          ? undefined
+                          : async (place) => {
+                              cacheSelectedPlace(place);
+                              const rp = activePlan.routePlan!;
+                              const nextStops = [...rp.stops, place.label];
+                              setRStops(nextStops);
+                              setRLoading(true);
+                              setRError(null);
+                              try {
+                                const updated = await computeShortestRoute({
+                                  startSpot: rp.startSpot,
+                                  stops: nextStops,
+                                  returnToStart: rp.returnToStart,
+                                  mileageKmPerL: rp.mileageKmPerL,
+                                  petrolPricePerL: rp.petrolPricePerL,
+                                  routePreference: rp.routePreference ?? rPreference,
+                                });
+                                await persistPlan({ ...activePlan, routePlan: updated });
+                              } catch (err) {
+                                setRError(err instanceof Error ? err.message : String(err));
+                              } finally {
+                                setRLoading(false);
+                              }
+                            }
+                      }
+                    />
 
                     {(activePlan.routePlan.alternatives?.length ?? 0) > 1 && (
                       <div style={{ marginBottom: 10 }}>

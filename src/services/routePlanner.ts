@@ -1,3 +1,14 @@
+import { haversineKm } from './geospatial';
+import {
+  searchLocations,
+  saveRecentSearch,
+  type PlaceSuggestion,
+} from './locationSearch';
+
+export type { PlaceSuggestion };
+
+export type RoutePreference = 'shortest' | 'fastest';
+
 export interface RouteLeg {
   from: string;
   to: string;
@@ -54,12 +65,8 @@ export interface RoutePlanSummary {
   estimatedTollPaise?: number;
   googleMapsUrl: string;
   isOfflineEstimate?: boolean;
-}
-
-export interface PlaceSuggestion {
-  label: string;
-  lat: number;
-  lon: number;
+  routePreference?: RoutePreference;
+  instructions?: string[];
 }
 
 interface GeoPoint {
@@ -76,24 +83,14 @@ export function cacheSelectedPlace(place: PlaceSuggestion): void {
     lat: place.lat,
     lon: place.lon,
   });
+  saveRecentSearch(place);
 }
 
-export async function searchPlaceSuggestions(query: string): Promise<PlaceSuggestion[]> {
-  const q = query.trim();
-  if (q.length < 3) return [];
-  try {
-    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=in&q=${encodeURIComponent(q)}`;
-    const res = await fetch(url, { headers: { Accept: 'application/json' } });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { lat: string; lon: string; display_name: string }[];
-    return data.map((d) => ({
-      label: d.display_name.split(',').slice(0, 3).join(',').trim(),
-      lat: Number.parseFloat(d.lat),
-      lon: Number.parseFloat(d.lon),
-    }));
-  } catch {
-    return [];
-  }
+export async function searchPlaceSuggestions(
+  query: string,
+  signal?: AbortSignal
+): Promise<PlaceSuggestion[]> {
+  return searchLocations(query, { signal });
 }
 
 async function geocodePlace(query: string): Promise<GeoPoint> {
@@ -101,36 +98,18 @@ async function geocodePlace(query: string): Promise<GeoPoint> {
   const cached = geoCache.get(key);
   if (cached) return cached;
 
-  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query.trim())}`;
-  const res = await fetch(url, {
-    headers: { Accept: 'application/json' },
-  });
-  if (!res.ok) {
-    throw new Error(`Could not look up "${query}"`);
-  }
-  const data = (await res.json()) as { lat: string; lon: string; display_name: string }[];
-  if (!data || data.length === 0) {
+  const results = await searchLocations(query.trim());
+  if (!results || results.length === 0) {
     throw new Error(`Location not found: "${query}". Try adding city/state name.`);
   }
+  const best = results[0];
   const pt: GeoPoint = {
     label: query.trim(),
-    lat: Number.parseFloat(data[0].lat),
-    lon: Number.parseFloat(data[0].lon),
+    lat: best.lat,
+    lon: best.lon,
   };
   geoCache.set(key, pt);
   return pt;
-}
-
-function haversineKm(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
-  const R = 6371;
-  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
-  const dLon = ((b.lon - a.lon) * Math.PI) / 180;
-  const s =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((a.lat * Math.PI) / 180) *
-      Math.cos((b.lat * Math.PI) / 180) *
-      Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s)) * 1.3;
 }
 
 async function fetchDistanceMatrix(points: GeoPoint[]): Promise<{
@@ -153,17 +132,17 @@ async function fetchDistanceMatrix(points: GeoPoint[]): Promise<{
       throw new Error('OSRM matrix error');
     }
     const distancesKm = json.distances.map((row, i) =>
-      row.map((val, j) => (val == null ? haversineKm(points[i], points[j]) : val / 1000))
+      row.map((val, j) => (val == null ? haversineKm(points[i], points[j]) * 1.3 : val / 1000))
     );
     const durationsMin = json.durations.map((row, i) =>
       row.map((val, j) =>
-        val == null ? Math.round((haversineKm(points[i], points[j]) / 45) * 60) : val / 60
+        val == null ? Math.round(((haversineKm(points[i], points[j]) * 1.3) / 45) * 60) : val / 60
       )
     );
     return { distancesKm, durationsMin, isOfflineEstimate: false };
   } catch {
     const distancesKm = Array.from({ length: n }, (_, i) =>
-      Array.from({ length: n }, (_, j) => (i === j ? 0 : haversineKm(points[i], points[j])))
+      Array.from({ length: n }, (_, j) => (i === j ? 0 : haversineKm(points[i], points[j]) * 1.3))
     );
     const durationsMin = distancesKm.map((row) =>
       row.map((km) => Math.round((km / 45) * 60))
@@ -245,27 +224,36 @@ function findTopRouteOrders(
 async function fetchDrivingGeometryAndHighways(orderedPoints: GeoPoint[]): Promise<{
   routeCoords: [number, number][];
   highwaysUsed: string[];
+  instructions: string[];
 }> {
   const fallbackCoords: [number, number][] = orderedPoints.map((p) => [p.lat, p.lon]);
   try {
     const coords = orderedPoints.map((p) => `${p.lon},${p.lat}`).join(';');
     const url = `https://router.project-osrm.org/route/v1/driving/${coords}?overview=simplified&geometries=geojson&steps=true`;
     const res = await fetch(url);
-    if (!res.ok) return { routeCoords: fallbackCoords, highwaysUsed: [] };
+    if (!res.ok) return { routeCoords: fallbackCoords, highwaysUsed: [], instructions: [] };
     const json = (await res.json()) as {
       code: string;
       routes?: {
         geometry?: { coordinates?: [number, number][] };
-        legs?: { steps?: { name?: string; ref?: string }[] }[];
+        legs?: {
+          steps?: {
+            name?: string;
+            ref?: string;
+            distance?: number;
+            maneuver?: { type?: string; modifier?: string };
+          }[];
+        }[];
       }[];
     };
     const route = json.routes?.[0];
-    if (!route) return { routeCoords: fallbackCoords, highwaysUsed: [] };
+    if (!route) return { routeCoords: fallbackCoords, highwaysUsed: [], instructions: [] };
 
     const routeCoords: [number, number][] =
       route.geometry?.coordinates?.map(([lon, lat]) => [lat, lon]) ?? fallbackCoords;
 
     const hwSet = new Set<string>();
+    const instructions: string[] = [];
     for (const leg of route.legs ?? []) {
       for (const st of leg.steps ?? []) {
         const ref = st.ref?.trim();
@@ -277,12 +265,29 @@ async function fetchDrivingGeometryAndHighways(orderedPoints: GeoPoint[]): Promi
         ) {
           hwSet.add(name);
         }
+
+        const mType = st.maneuver?.type?.replace(/_/g, ' ') || 'continue';
+        const mMod = st.maneuver?.modifier ? ` ${st.maneuver.modifier}` : '';
+        const road = name || ref || '';
+        const distM = st.distance ?? 0;
+        if (distM >= 50 || mType === 'arrive' || mType === 'depart') {
+          const distLabel =
+            distM >= 1000 ? `${(distM / 1000).toFixed(1)} km` : `${Math.round(distM)} m`;
+          const action = `${mType.charAt(0).toUpperCase() + mType.slice(1)}${mMod}`;
+          instructions.push(
+            road ? `${action} onto ${road} (${distLabel})` : `${action} (${distLabel})`
+          );
+        }
       }
     }
 
-    return { routeCoords, highwaysUsed: Array.from(hwSet).slice(0, 10) };
+    return {
+      routeCoords,
+      highwaysUsed: Array.from(hwSet).slice(0, 10),
+      instructions: instructions.slice(0, 40),
+    };
   } catch {
-    return { routeCoords: fallbackCoords, highwaysUsed: [] };
+    return { routeCoords: fallbackCoords, highwaysUsed: [], instructions: [] };
   }
 }
 
@@ -350,7 +355,9 @@ export async function computeShortestRoute(params: {
   returnToStart: boolean;
   mileageKmPerL: number;
   petrolPricePerL: number;
+  routePreference?: RoutePreference;
 }): Promise<RoutePlanSummary> {
+  const preference: RoutePreference = params.routePreference ?? 'shortest';
   const cleanStart = params.startSpot.trim();
   const cleanStops = params.stops.map((s) => s.trim()).filter(Boolean);
   if (!cleanStart) throw new Error('Starting point is required.');
@@ -381,8 +388,9 @@ export async function computeShortestRoute(params: {
     (origKm / params.mileageKmPerL) * params.petrolPricePerL * 100
   );
 
-  // 2. Top 3 shortest route orders (Option 1 = Best, Option 2 & 3 = Alternates)
-  const topOrders = findTopRouteOrders(distancesKm, params.returnToStart, 3);
+  // 2. Top 3 route orders (Option 1 = Best by shortest distance or fastest time, Option 2 & 3 = Alternates)
+  const costMatrix = preference === 'fastest' ? durationsMin : distancesKm;
+  const topOrders = findTopRouteOrders(costMatrix, params.returnToStart, 3);
   const buildOption = (ord: number[], idx: number): RouteOption => {
     const oLegs: RouteLeg[] = [];
     let oKm = 0;
@@ -403,7 +411,12 @@ export async function computeShortestRoute(params: {
     }
     oKm = Math.round(oKm * 10) / 10;
     return {
-      label: idx === 0 ? 'Option 1 (Best Shortest)' : `Option ${idx + 1} (Alternate)`,
+      label:
+        idx === 0
+          ? preference === 'fastest'
+            ? 'Option 1 (Fastest Route)'
+            : 'Option 1 (Best Shortest)'
+          : `Option ${idx + 1} (Alternate)`,
       orderIndices: ord,
       legs: oLegs,
       totalDistanceKm: oKm,
@@ -425,7 +438,7 @@ export async function computeShortestRoute(params: {
   const petrolPaise = best.estimatedPetrolPaise;
 
   const orderedPoints = order.map((idx) => points[idx]);
-  const { routeCoords, highwaysUsed } = await fetchDrivingGeometryAndHighways(orderedPoints);
+  const { routeCoords, highwaysUsed, instructions } = await fetchDrivingGeometryAndHighways(orderedPoints);
   const tollPlazas = isOfflineEstimate ? [] : await fetchTollBoothsAlongRoute(routeCoords);
   const estimatedTollPaise = tollPlazas.length * 11500;
 
@@ -466,6 +479,8 @@ export async function computeShortestRoute(params: {
     estimatedTollPaise,
     googleMapsUrl,
     isOfflineEstimate,
+    routePreference: preference,
+    instructions,
   };
 }
 
@@ -483,7 +498,7 @@ export async function switchRouteOption(
   }
 
   const orderedPoints = opt.orderIndices.map((idx) => points[idx]);
-  const { routeCoords, highwaysUsed } = await fetchDrivingGeometryAndHighways(orderedPoints);
+  const { routeCoords, highwaysUsed, instructions } = await fetchDrivingGeometryAndHighways(orderedPoints);
   const tollPlazas = plan.isOfflineEstimate ? [] : await fetchTollBoothsAlongRoute(routeCoords);
   const estimatedTollPaise = tollPlazas.length * 11500;
 
@@ -518,6 +533,7 @@ export async function switchRouteOption(
     tollPlazas,
     estimatedTollPaise,
     googleMapsUrl,
+    instructions,
   };
 }
 

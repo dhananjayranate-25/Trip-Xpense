@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { AdminLockView } from './components/AdminLockView';
 import { TripDashboardView } from './components/TripDashboardView';
 import { TripsHomeView } from './components/TripsHomeView';
 import { TripRepository } from './data/tripRepository';
@@ -241,6 +242,10 @@ export const App: React.FC = () => {
     const qs = params.toString();
     window.history.replaceState(null, '', qs ? `?${qs}` : window.location.pathname);
   };
+
+  if (!isAdminUnlocked && !forceViewLink) {
+    return <AdminLockView onAdminLogin={handleAdminUnlock} />;
+  }
 
   if (selectedTrip) {
     return (

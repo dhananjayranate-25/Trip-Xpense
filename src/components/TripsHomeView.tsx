@@ -345,7 +345,7 @@ export const TripsHomeView: React.FC<{
             <button
               className="icon-btn"
               onClick={onAdminLogout}
-              title="Admin Logout (Lock to View-Only)"
+              title="Admin Logout"
             >
               <LogOut size={18} />
             </button>

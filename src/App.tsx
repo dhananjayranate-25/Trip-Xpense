@@ -22,10 +22,38 @@ const DEFAULT_LOCAL_USER: AppUser = {
   updatedAt: 0,
 };
 
+const ADMIN_SESSION_KEY = 'tripxpense_admin_unlocked';
+
+function getStoredAdminSession(): boolean | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const val = window.localStorage.getItem(ADMIN_SESSION_KEY);
+    if (val === 'true') return true;
+    if (val === 'false') return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function setStoredAdminSession(unlocked: boolean): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(ADMIN_SESSION_KEY, unlocked ? 'true' : 'false');
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+}
+
 export const App: React.FC = () => {
   const [user, setUser] = useState<AppUser>(DEFAULT_LOCAL_USER);
   const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null);
-  const [isAdminUnlocked, setIsAdminUnlocked] = useState<boolean>(false);
+  const [isAdminUnlocked, setIsAdminUnlocked] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const linkViewOnly = new URLSearchParams(window.location.search).get('mode') === 'view';
+    if (linkViewOnly) return false;
+    return getStoredAdminSession() === true;
+  });
   const [forceViewLink, setForceViewLink] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('mode') === 'view';
@@ -68,7 +96,16 @@ export const App: React.FC = () => {
       const deepLinkTripId = urlParams.get('trip');
       const linkViewOnly = urlParams.get('mode') === 'view';
       setForceViewLink(linkViewOnly);
-      setIsAdminUnlocked(linkViewOnly ? false : Boolean(settings.isAdminUnlocked));
+      const storedSession = getStoredAdminSession();
+      const resolvedAdmin = linkViewOnly
+        ? false
+        : storedSession !== null
+          ? storedSession
+          : Boolean(settings.isAdminUnlocked);
+      if (!linkViewOnly && storedSession === null && settings.isAdminUnlocked) {
+        setStoredAdminSession(true);
+      }
+      setIsAdminUnlocked(resolvedAdmin);
 
       if (deepLinkTripId) {
         const localTrip = await db.get('trips', deepLinkTripId);
@@ -157,6 +194,7 @@ export const App: React.FC = () => {
     if (id.trim() === expectedId && pass === expectedPass) {
       setIsAdminUnlocked(true);
       setForceViewLink(false);
+      setStoredAdminSession(true);
       await TripRepository.saveSettings({ isAdminUnlocked: true });
       return true;
     }
@@ -172,6 +210,7 @@ export const App: React.FC = () => {
 
   const handleAdminLogout = async () => {
     setIsAdminUnlocked(false);
+    setStoredAdminSession(false);
     await TripRepository.saveSettings({ isAdminUnlocked: false });
   };
 

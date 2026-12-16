@@ -171,8 +171,19 @@ export async function syncWithSupabase(isOnline: boolean): Promise<SupabaseSyncR
           : -1;
 
         if (!existing || remoteUpdatedAt > localUpdatedAt) {
+          // Never let remote settings overwrite the device-local admin lock state
+          const mergedPayload =
+            store === 'settings'
+              ? {
+                  ...remotePayload,
+                  isAdminUnlocked:
+                    existing && 'isAdminUnlocked' in existing
+                      ? Boolean(existing.isAdminUnlocked)
+                      : false,
+                }
+              : remotePayload;
           await idb.put(store, {
-            ...remotePayload,
+            ...mergedPayload,
             syncStatus: 'synced',
           });
           pulled++;

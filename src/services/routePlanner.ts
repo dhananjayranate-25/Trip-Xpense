@@ -1,4 +1,5 @@
 import { haversineKm } from './geospatial';
+import { INDIAN_TOLL_PLAZAS } from '../data/indianTollPlazas';
 import {
   searchLocations,
   saveRecentSearch,
@@ -26,6 +27,7 @@ export interface TollPlazaInfo {
   name: string;
   lat: number;
   lon: number;
+  feePaise?: number;
 }
 
 export interface RouteOption {
@@ -37,6 +39,8 @@ export interface RouteOption {
   estimatedFuelLiters: number;
   estimatedPetrolPaise: number;
 }
+
+export const CURRENT_ROUTE_VERSION = 5;
 
 export interface RoutePlanSummary {
   startSpot: string;
@@ -67,6 +71,7 @@ export interface RoutePlanSummary {
   isOfflineEstimate?: boolean;
   routePreference?: RoutePreference;
   instructions?: string[];
+  routeVersion?: number;
 }
 
 interface GeoPoint {
@@ -112,6 +117,25 @@ async function geocodePlace(query: string): Promise<GeoPoint> {
   return pt;
 }
 
+function calibrateDurationMin(distanceKm: number, rawSeconds: number): number {
+  const rawMin = rawSeconds / 60;
+  if (rawMin <= 0 || distanceKm <= 0) return Math.round(rawMin);
+  const rawSpeed = distanceKm / (rawMin / 60);
+  // If OSRM already models slow roads (<=50 km/h), apply minimal congestion factor (1.22x).
+  // For high-speed OSRM segments (>=65 km/h), apply 1.42x on long highways (>=200 km) or 1.50x on shorter routes.
+  const highFactor = distanceKm >= 200 ? 1.42 : 1.5;
+  let factor: number;
+  if (rawSpeed <= 50) {
+    factor = 1.22;
+  } else if (rawSpeed >= 65) {
+    factor = highFactor;
+  } else {
+    const t = (rawSpeed - 50) / 15;
+    factor = 1.22 + t * (highFactor - 1.22);
+  }
+  return Math.round(rawMin * factor);
+}
+
 async function fetchDistanceMatrix(points: GeoPoint[]): Promise<{
   distancesKm: number[][];
   durationsMin: number[][];
@@ -135,9 +159,11 @@ async function fetchDistanceMatrix(points: GeoPoint[]): Promise<{
       row.map((val, j) => (val == null ? haversineKm(points[i], points[j]) * 1.3 : val / 1000))
     );
     const durationsMin = json.durations.map((row, i) =>
-      row.map((val, j) =>
-        val == null ? Math.round(((haversineKm(points[i], points[j]) * 1.3) / 45) * 60) : val / 60
-      )
+      row.map((val, j) => {
+        if (i === j) return 0;
+        if (val == null) return Math.round(((haversineKm(points[i], points[j]) * 1.3) / 45) * 60);
+        return calibrateDurationMin(distancesKm[i][j], val);
+      })
     );
     return { distancesKm, durationsMin, isOfflineEstimate: false };
   } catch {
@@ -145,7 +171,7 @@ async function fetchDistanceMatrix(points: GeoPoint[]): Promise<{
       Array.from({ length: n }, (_, j) => (i === j ? 0 : haversineKm(points[i], points[j]) * 1.3))
     );
     const durationsMin = distancesKm.map((row) =>
-      row.map((km) => Math.round((km / 45) * 60))
+      row.map((km) => Math.round((km / 42) * 60))
     );
     return { distancesKm, durationsMin, isOfflineEstimate: true };
   }
@@ -223,20 +249,26 @@ function findTopRouteOrders(
 
 async function fetchDrivingGeometryAndHighways(orderedPoints: GeoPoint[]): Promise<{
   routeCoords: [number, number][];
+  fullRouteCoords: [number, number][];
   highwaysUsed: string[];
   instructions: string[];
+  legMetrics?: { distanceKm: number; durationMinutes: number }[];
 }> {
   const fallbackCoords: [number, number][] = orderedPoints.map((p) => [p.lat, p.lon]);
   try {
     const coords = orderedPoints.map((p) => `${p.lon},${p.lat}`).join(';');
-    const url = `https://router.project-osrm.org/route/v1/driving/${coords}?overview=simplified&geometries=geojson&steps=true`;
+    const url = `https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=geojson&steps=true`;
     const res = await fetch(url);
-    if (!res.ok) return { routeCoords: fallbackCoords, highwaysUsed: [], instructions: [] };
+    if (!res.ok) {
+      return { routeCoords: fallbackCoords, fullRouteCoords: fallbackCoords, highwaysUsed: [], instructions: [] };
+    }
     const json = (await res.json()) as {
       code: string;
       routes?: {
         geometry?: { coordinates?: [number, number][] };
         legs?: {
+          distance?: number;
+          duration?: number;
           steps?: {
             name?: string;
             ref?: string;
@@ -247,10 +279,13 @@ async function fetchDrivingGeometryAndHighways(orderedPoints: GeoPoint[]): Promi
       }[];
     };
     const route = json.routes?.[0];
-    if (!route) return { routeCoords: fallbackCoords, highwaysUsed: [], instructions: [] };
+    if (!route) {
+      return { routeCoords: fallbackCoords, fullRouteCoords: fallbackCoords, highwaysUsed: [], instructions: [] };
+    }
 
-    const routeCoords: [number, number][] =
+    const fullRouteCoords: [number, number][] =
       route.geometry?.coordinates?.map(([lon, lat]) => [lat, lon]) ?? fallbackCoords;
+    const routeCoords = downsampleCoords(fullRouteCoords, 1500);
 
     const hwSet = new Set<string>();
     const instructions: string[] = [];
@@ -281,14 +316,195 @@ async function fetchDrivingGeometryAndHighways(orderedPoints: GeoPoint[]): Promi
       }
     }
 
+    const legMetrics = (route.legs ?? []).map((leg) => {
+      const km = Math.round(((leg.distance ?? 0) / 1000) * 10) / 10;
+      return {
+        distanceKm: km,
+        durationMinutes: calibrateDurationMin(km, leg.duration ?? 0),
+      };
+    });
+
     return {
       routeCoords,
+      fullRouteCoords,
       highwaysUsed: Array.from(hwSet).slice(0, 10),
       instructions: instructions.slice(0, 40),
+      legMetrics: legMetrics.length > 0 ? legMetrics : undefined,
     };
   } catch {
-    return { routeCoords: fallbackCoords, highwaysUsed: [], instructions: [] };
+    return { routeCoords: fallbackCoords, fullRouteCoords: fallbackCoords, highwaysUsed: [], instructions: [] };
   }
+}
+
+function downsampleCoords(coords: [number, number][], maxPoints: number): [number, number][] {
+  if (coords.length <= maxPoints) return coords;
+  const out: [number, number][] = [coords[0]];
+  const step = (coords.length - 1) / (maxPoints - 1);
+  for (let i = 1; i < maxPoints - 1; i++) {
+    out.push(coords[Math.round(i * step)]);
+  }
+  out.push(coords[coords.length - 1]);
+  return out;
+}
+
+function pointToSegmentKm(
+  p: { lat: number; lon: number },
+  a: [number, number],
+  b: [number, number]
+): { distKm: number; t: number } {
+  const cosLat = Math.cos(((a[0] + b[0]) / 2) * (Math.PI / 180));
+  const kmPerLat = 111.32;
+  const kmPerLon = 111.32 * cosLat;
+  const bx = (b[1] - a[1]) * kmPerLon;
+  const by = (b[0] - a[0]) * kmPerLat;
+  const px = (p.lon - a[1]) * kmPerLon;
+  const py = (p.lat - a[0]) * kmPerLat;
+  const len2 = bx * bx + by * by;
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, (px * bx + py * by) / len2));
+  return { distKm: Math.hypot(px - t * bx, py - t * by), t };
+}
+
+function closestRouteSegment(
+  p: { lat: number; lon: number },
+  routeCoords: [number, number][]
+): { distKm: number; progress: number } {
+  let bestDist = Infinity;
+  let bestProgress = 0;
+  for (let i = 0; i < routeCoords.length - 1; i++) {
+    const { distKm, t } = pointToSegmentKm(p, routeCoords[i], routeCoords[i + 1]);
+    if (distKm < bestDist) {
+      bestDist = distKm;
+      bestProgress = i + t;
+    }
+  }
+  return { distKm: bestDist, progress: bestProgress };
+}
+
+const OVERPASS_ENDPOINTS = [
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+];
+
+interface OverpassTollElement {
+  lat?: number;
+  lon?: number;
+  center?: { lat: number; lon: number };
+  feePaise?: number;
+  tags?: {
+    name?: string;
+    'name:en'?: string;
+    operator?: string;
+    ref?: string;
+  };
+}
+
+export function matchTollElementsToRoute(
+  elements: OverpassTollElement[],
+  routeCoords: [number, number][],
+  maxDistKm = 0.6
+): TollPlazaInfo[] {
+  if (routeCoords.length < 2) return [];
+
+  const matched: (TollPlazaInfo & { progress: number })[] = [];
+
+  for (const el of elements) {
+    const lat = el.lat ?? el.center?.lat;
+    const lon = el.lon ?? el.center?.lon;
+    if (lat == null || lon == null) continue;
+
+    const { distKm, progress } = closestRouteSegment({ lat, lon }, routeCoords);
+    if (distKm > maxDistKm) continue;
+
+    const rawName =
+      el.tags?.name?.trim() ||
+      el.tags?.['name:en']?.trim() ||
+      el.tags?.operator?.trim() ||
+      el.tags?.ref?.trim() ||
+      '';
+    const name = rawName || 'Highway Toll Plaza';
+
+    // Deduplicate opposite-carriageway booths at the same plaza (~0.8 km radius)
+    const dupIdx = matched.findIndex(
+      (existing) => haversineKm(existing, { lat, lon }) < 0.8
+    );
+    if (dupIdx !== -1) {
+      if (matched[dupIdx].name === 'Highway Toll Plaza' && rawName) {
+        matched[dupIdx].name = rawName;
+      }
+      if (matched[dupIdx].feePaise == null && el.feePaise != null) {
+        matched[dupIdx].feePaise = el.feePaise;
+      }
+      continue;
+    }
+
+    matched.push({ name, lat, lon, feePaise: el.feePaise, progress });
+  }
+
+  matched.sort((a, b) => a.progress - b.progress);
+  return matched.slice(0, 12).map(({ name, lat, lon, feePaise }) => ({
+    name,
+    lat,
+    lon,
+    ...(feePaise != null ? { feePaise } : {}),
+  }));
+}
+
+const tollAreaCache = new Map<string, string>();
+
+async function lookupTollArea(lat: number, lon: number): Promise<string> {
+  const key = `${lat.toFixed(3)},${lon.toFixed(3)}`;
+  const cached = tollAreaCache.get(key);
+  if (cached !== undefined) return cached;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=14`;
+    const res = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    if (!res.ok) return '';
+    const data = (await res.json()) as {
+      address?: {
+        suburb?: string;
+        village?: string;
+        town?: string;
+        city?: string;
+        county?: string;
+        state_district?: string;
+      };
+    };
+    const addr = data.address;
+    if (!addr) return '';
+    const place = addr.suburb || addr.village || addr.town || addr.city || '';
+    const region = addr.county || addr.state_district || '';
+    const parts = [place, region && region !== place ? region : ''].filter(Boolean);
+    const area = parts.join(', ');
+    tollAreaCache.set(key, area);
+    return area;
+  } catch {
+    return '';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function enrichTollPlazaAreas(plazas: TollPlazaInfo[]): Promise<TollPlazaInfo[]> {
+  if (plazas.length === 0) return plazas;
+  const targets = plazas.slice(0, 6);
+  const areas = await Promise.all(
+    targets.map((tp) => (tp.name === 'Highway Toll Plaza' ? lookupTollArea(tp.lat, tp.lon) : Promise.resolve('')))
+  );
+  return plazas.map((tp, idx) => {
+    const area = idx < areas.length ? areas[idx] : '';
+    if (!area) return tp;
+    if (tp.name === 'Highway Toll Plaza') {
+      return { ...tp, name: `Toll Plaza (${area})` };
+    }
+    return tp;
+  });
 }
 
 async function fetchTollBoothsAlongRoute(
@@ -310,43 +526,56 @@ async function fetchTollBoothsAlongRoute(
   if (maxLat - minLat > 8 || maxLon - minLon > 8) return [];
 
   const pad = 0.05;
-  const query = `[out:json][timeout:6];node["barrier"="toll_booth"](${minLat - pad},${minLon - pad},${maxLat + pad},${maxLon + pad});out body;`;
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5500);
-    const res = await fetch('https://overpass-api.de/api/interpreter', {
-      method: 'POST',
-      body: query,
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    if (!res.ok) return [];
-    const data = (await res.json()) as {
-      elements?: { lat: number; lon: number; tags?: { name?: string } }[];
-    };
+  const minLa = minLat - pad;
+  const maxLa = maxLat + pad;
+  const minLo = minLon - pad;
+  const maxLo = maxLon + pad;
 
-    // Sample route points to filter toll booths within ~2.5 km of the actual route
-    const step = Math.max(1, Math.floor(routeCoords.length / 80));
-    const sampled = routeCoords.filter((_, i) => i % step === 0);
-    const found: TollPlazaInfo[] = [];
-    const seen = new Set<string>();
-
-    for (const el of data.elements ?? []) {
-      const near = sampled.some(
-        ([rlat, rlon]) => haversineKm({ lat: rlat, lon: rlon }, { lat: el.lat, lon: el.lon }) <= 2.5
-      );
-      if (!near) continue;
-      const name = el.tags?.name?.trim() || 'Highway Toll Plaza';
-      const key = `${name}:${el.lat.toFixed(2)},${el.lon.toFixed(2)}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        found.push({ name, lat: el.lat, lon: el.lon });
-      }
+  // Instant built-in Indian toll plaza candidates within bbox (immune to Overpass 504/429)
+  const localElements: OverpassTollElement[] = [];
+  for (const entry of INDIAN_TOLL_PLAZAS) {
+    const [lat, lon, name, feeRs] = entry;
+    if (lat >= minLa && lat <= maxLa && lon >= minLo && lon <= maxLo) {
+      localElements.push({
+        lat,
+        lon,
+        feePaise: feeRs != null ? Math.round(feeRs * 100) : undefined,
+        tags: name ? { name } : undefined,
+      });
     }
-    return found.slice(0, 12);
-  } catch {
-    return [];
   }
+
+  const bbox = `${minLa},${minLo},${maxLa},${maxLo}`;
+  const query = `[out:json][timeout:6];(node["barrier"="toll_booth"](${bbox});way["barrier"="toll_booth"](${bbox});node["highway"="toll_gantry"](${bbox}););out center;`;
+
+  let liveElements: OverpassTollElement[] = [];
+  for (const endpoint of OVERPASS_ENDPOINTS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `data=${encodeURIComponent(query)}`,
+        signal: controller.signal,
+      });
+      if (!res.ok) continue;
+      const data = (await res.json()) as {
+        error?: string;
+        elements?: OverpassTollElement[];
+      };
+      if (data.error || !Array.isArray(data.elements)) continue;
+      liveElements = data.elements;
+      break;
+    } catch {
+      // Try next Overpass mirror
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const matched = matchTollElementsToRoute([...localElements, ...liveElements], routeCoords);
+  return enrichTollPlazaAreas(matched);
 }
 
 export async function computeShortestRoute(params: {
@@ -432,15 +661,30 @@ export async function computeShortestRoute(params: {
   const best = alternatives[0];
   const order = best.orderIndices;
   const legs = best.legs;
-  const totalKm = best.totalDistanceKm;
-  const totalMin = best.totalDurationMinutes;
-  const fuelLiters = best.estimatedFuelLiters;
-  const petrolPaise = best.estimatedPetrolPaise;
 
   const orderedPoints = order.map((idx) => points[idx]);
-  const { routeCoords, highwaysUsed, instructions } = await fetchDrivingGeometryAndHighways(orderedPoints);
-  const tollPlazas = isOfflineEstimate ? [] : await fetchTollBoothsAlongRoute(routeCoords);
-  const estimatedTollPaise = tollPlazas.length * 11500;
+  const { routeCoords, fullRouteCoords, highwaysUsed, instructions, legMetrics } =
+    await fetchDrivingGeometryAndHighways(orderedPoints);
+  const tollPlazas = isOfflineEstimate ? [] : await fetchTollBoothsAlongRoute(fullRouteCoords);
+  const oneWayTollPaise = tollPlazas.reduce((sum, tp) => sum + (tp.feePaise ?? 11500), 0);
+  const estimatedTollPaise = (params.returnToStart ? 2 : 1) * oneWayTollPaise;
+  const tollDelayMin = tollPlazas.length * 3;
+
+  const syncedLegs =
+    legMetrics && legMetrics.length === legs.length
+      ? legs.map((l, i) => ({
+          ...l,
+          distanceKm: legMetrics[i].distanceKm || l.distanceKm,
+          durationMinutes: (legMetrics[i].durationMinutes || l.durationMinutes) + (i === 0 ? tollDelayMin : 0),
+        }))
+      : legs.map((l, i) => ({
+          ...l,
+          durationMinutes: l.durationMinutes + (i === 0 ? tollDelayMin : 0),
+        }));
+  const finalKm = Math.round(syncedLegs.reduce((s, l) => s + l.distanceKm, 0) * 10) / 10;
+  const finalMin = syncedLegs.reduce((s, l) => s + l.durationMinutes, 0);
+  const finalFuelLiters = Math.round((finalKm / params.mileageKmPerL) * 10) / 10;
+  const finalPetrolPaise = Math.round((finalKm / params.mileageKmPerL) * params.petrolPricePerL * 100);
 
   const origin = encodeURIComponent(points[order[0]].label);
   const destination = encodeURIComponent(points[order[order.length - 1]].label);
@@ -458,20 +702,20 @@ export async function computeShortestRoute(params: {
     returnToStart: params.returnToStart,
     mileageKmPerL: params.mileageKmPerL,
     petrolPricePerL: params.petrolPricePerL,
-    legs,
-    totalDistanceKm: totalKm,
-    totalDurationMinutes: totalMin,
-    estimatedFuelLiters: fuelLiters,
-    estimatedPetrolPaise: petrolPaise,
+    legs: syncedLegs,
+    totalDistanceKm: finalKm,
+    totalDurationMinutes: finalMin,
+    estimatedFuelLiters: finalFuelLiters,
+    estimatedPetrolPaise: finalPetrolPaise,
     alternatives,
     selectedOptionIndex: 0,
     originalOrderLabels: originalOrder.map((idx) => points[idx].label),
     originalDistanceKm: origKm,
     originalDurationMinutes: origMin,
     originalPetrolPaise: origPetrolPaise,
-    savedKm: Math.max(0, Math.round((origKm - totalKm) * 10) / 10),
-    savedMinutes: Math.max(0, origMin - totalMin),
-    savedPetrolPaise: Math.max(0, origPetrolPaise - petrolPaise),
+    savedKm: Math.max(0, Math.round((origKm - finalKm) * 10) / 10),
+    savedMinutes: Math.max(0, origMin - finalMin),
+    savedPetrolPaise: Math.max(0, origPetrolPaise - finalPetrolPaise),
     routeCoords,
     waypoints: orderedPoints.map((p) => ({ label: p.label, lat: p.lat, lon: p.lon })),
     highwaysUsed,
@@ -481,6 +725,7 @@ export async function computeShortestRoute(params: {
     isOfflineEstimate,
     routePreference: preference,
     instructions,
+    routeVersion: CURRENT_ROUTE_VERSION,
   };
 }
 
@@ -498,9 +743,28 @@ export async function switchRouteOption(
   }
 
   const orderedPoints = opt.orderIndices.map((idx) => points[idx]);
-  const { routeCoords, highwaysUsed, instructions } = await fetchDrivingGeometryAndHighways(orderedPoints);
-  const tollPlazas = plan.isOfflineEstimate ? [] : await fetchTollBoothsAlongRoute(routeCoords);
-  const estimatedTollPaise = tollPlazas.length * 11500;
+  const { routeCoords, fullRouteCoords, highwaysUsed, instructions, legMetrics } =
+    await fetchDrivingGeometryAndHighways(orderedPoints);
+  const tollPlazas = plan.isOfflineEstimate ? [] : await fetchTollBoothsAlongRoute(fullRouteCoords);
+  const oneWayTollPaise = tollPlazas.reduce((sum, tp) => sum + (tp.feePaise ?? 11500), 0);
+  const estimatedTollPaise = (plan.returnToStart ? 2 : 1) * oneWayTollPaise;
+  const tollDelayMin = tollPlazas.length * 3;
+
+  const syncedLegs =
+    legMetrics && legMetrics.length === opt.legs.length
+      ? opt.legs.map((l, i) => ({
+          ...l,
+          distanceKm: legMetrics[i].distanceKm || l.distanceKm,
+          durationMinutes: (legMetrics[i].durationMinutes || l.durationMinutes) + (i === 0 ? tollDelayMin : 0),
+        }))
+      : opt.legs.map((l, i) => ({
+          ...l,
+          durationMinutes: l.durationMinutes + (i === 0 ? tollDelayMin : 0),
+        }));
+  const finalKm = Math.round(syncedLegs.reduce((s, l) => s + l.distanceKm, 0) * 10) / 10;
+  const finalMin = syncedLegs.reduce((s, l) => s + l.durationMinutes, 0);
+  const finalFuelLiters = Math.round((finalKm / plan.mileageKmPerL) * 10) / 10;
+  const finalPetrolPaise = Math.round((finalKm / plan.mileageKmPerL) * plan.petrolPricePerL * 100);
 
   const origin = encodeURIComponent(orderedPoints[0].label);
   const destination = encodeURIComponent(orderedPoints[orderedPoints.length - 1].label);
@@ -518,15 +782,15 @@ export async function switchRouteOption(
 
   return {
     ...plan,
-    legs: opt.legs,
-    totalDistanceKm: opt.totalDistanceKm,
-    totalDurationMinutes: opt.totalDurationMinutes,
-    estimatedFuelLiters: opt.estimatedFuelLiters,
-    estimatedPetrolPaise: opt.estimatedPetrolPaise,
+    legs: syncedLegs,
+    totalDistanceKm: finalKm,
+    totalDurationMinutes: finalMin,
+    estimatedFuelLiters: finalFuelLiters,
+    estimatedPetrolPaise: finalPetrolPaise,
     selectedOptionIndex: optionIndex,
-    savedKm: Math.max(0, Math.round((origKm - opt.totalDistanceKm) * 10) / 10),
-    savedMinutes: Math.max(0, origMin - opt.totalDurationMinutes),
-    savedPetrolPaise: Math.max(0, origPetrol - opt.estimatedPetrolPaise),
+    savedKm: Math.max(0, Math.round((origKm - finalKm) * 10) / 10),
+    savedMinutes: Math.max(0, origMin - finalMin),
+    savedPetrolPaise: Math.max(0, origPetrol - finalPetrolPaise),
     routeCoords,
     waypoints: orderedPoints.map((p) => ({ label: p.label, lat: p.lat, lon: p.lon })),
     highwaysUsed,
@@ -534,6 +798,7 @@ export async function switchRouteOption(
     estimatedTollPaise,
     googleMapsUrl,
     instructions,
+    routeVersion: CURRENT_ROUTE_VERSION,
   };
 }
 

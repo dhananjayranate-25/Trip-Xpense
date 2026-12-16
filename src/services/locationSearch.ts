@@ -151,6 +151,22 @@ function scoreSuggestion(item: PlaceSuggestion, query: string): number {
     score += Math.round(bigramSimilarity(q, name.slice(0, Math.max(q.length + 2, 6))) * 40);
   }
 
+  // Prefer major populated places (city/town) over small villages and administrative boundaries
+  const cat = (item.category || '').toLowerCase();
+  if (cat === 'administrative' || cat === 'county') {
+    score -= 20;
+  } else if (cat === 'city') {
+    score += 35;
+  } else if (cat === 'town') {
+    score += 28;
+  } else if (cat === 'suburb' || cat === 'locality') {
+    score += 20;
+  } else if (cat === 'village') {
+    score += 10;
+  } else if (cat === 'hamlet') {
+    score += 5;
+  }
+
   // Boost Indian locations slightly for Trip Xpense's primary audience without excluding global searches
   if (item.countryCode?.toLowerCase() === 'in') score += 12;
 

@@ -1201,6 +1201,7 @@ export const TripRepository = {
     paidByMemberId?: string;
     splitMethod: SplitMethod;
     splits: SplitAllocation[];
+    expenseDate?: number;
     actorUserId: string;
   }): Promise<void> {
     if (!params.title.trim()) throw new Error('Expense title is required.');
@@ -1286,6 +1287,7 @@ export const TripRepository = {
           amountPaise: params.amountPaise,
           paymentMethod: params.paymentMethod,
           description: params.title.trim(),
+          occurredAt: params.expenseDate ?? tx.occurredAt,
           syncStatus: 'sync_pending',
           updatedAt: now,
         };
@@ -1304,6 +1306,7 @@ export const TripRepository = {
       paymentSource: params.paymentSource,
       sourceAccountId: updNewAcct.id,
       splitMethod: params.splitMethod,
+      expenseDate: params.expenseDate ?? oldExp.expenseDate,
       syncStatus: 'sync_pending',
       updatedAt: now,
     };

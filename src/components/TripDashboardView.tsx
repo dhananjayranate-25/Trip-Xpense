@@ -33,6 +33,7 @@ import {
 import { exportCompleteTripPdf } from '../services/pdfReports';
 import { syncPendingQueue } from '../services/firebaseSync';
 import {
+  CURRENT_ROUTE_VERSION,
   cacheSelectedPlace,
   computeShortestRoute,
   formatDuration,
@@ -42,6 +43,7 @@ import {
 } from '../services/routePlanner';
 import { LocationSearchInput } from './LocationSearchInput';
 import { RouteMap } from './RouteMap';
+import { RouteSummaryDetails } from './RouteSummaryDetails';
 import type {
   Account,
   AccountTransaction,
@@ -280,6 +282,11 @@ export const TripDashboardView: React.FC<{
   const [eTitle, setETitle] = useState('');
   const [eAmount, setEAmount] = useState('');
   const [eCategory, setECategory] = useState<ExpenseCategory>('');
+  const [eDate, setEDate] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [editingExpenseOriginalDate, setEditingExpenseOriginalDate] = useState<number | null>(null);
   const [eSource, setESource] = useState<PaymentSource | 'multi_payer'>('common_fund');
   const [eMethod, setEMethod] = useState<PaymentMethod>('cash');
   const [ePaidBy, setEPaidBy] = useState('');
@@ -305,12 +312,14 @@ export const TripDashboardView: React.FC<{
   const [trStart, setTrStart] = useState('');
   const [trStopInput, setTrStopInput] = useState('');
   const [trStops, setTrStops] = useState<string[]>([]);
-  const [trReturn, setTrReturn] = useState(true);
+  const [trReturn, setTrReturn] = useState(false);
   const [trMileage, setTrMileage] = useState('18');
-  const [trPetrolPrice, setTrPetrolPrice] = useState('105');
+  const [trPetrolPrice, setTrPetrolPrice] = useState('112');
   const [trLoading, setTrLoading] = useState(false);
   const [trError, setTrError] = useState<string | null>(null);
   const [trPreference, setTrPreference] = useState<RoutePreference>('shortest');
+  const [showTrQuickKmCalc, setShowTrQuickKmCalc] = useState(false);
+  const [trManualKm, setTrManualKm] = useState('');
 
   // Settle state
   const [sCustomMode, setSCustomMode] = useState(false);
@@ -446,12 +455,37 @@ export const TripDashboardView: React.FC<{
     return true;
   });
 
+  const toLocalDateInput = (ms: number): string => {
+    const d = new Date(ms);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
+  const parseDateInputToMs = (dateStr: string, referenceMs: number): number => {
+    const parts = dateStr.split('-').map(Number);
+    if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
+      return referenceMs;
+    }
+    const [year, month, day] = parts;
+    const ref = new Date(referenceMs);
+    return new Date(
+      year,
+      month - 1,
+      day,
+      ref.getHours(),
+      ref.getMinutes(),
+      ref.getSeconds(),
+      ref.getMilliseconds()
+    ).getTime();
+  };
+
   const openExpenseModal = () => {
     if (activeMembers.length === 0) return;
     setEditingExpenseId(null);
+    setEditingExpenseOriginalDate(null);
     setETitle('');
     setEAmount('');
     setECategory('');
+    setEDate(toLocalDateInput(Date.now()));
     setESource('common_fund');
     setEMethod('cash');
     setEPaidBy(activeMembers[0].id);
@@ -466,9 +500,11 @@ export const TripDashboardView: React.FC<{
 
   const openEditExpenseModal = (exp: Expense) => {
     setEditingExpenseId(exp.id);
+    setEditingExpenseOriginalDate(exp.expenseDate);
     setETitle(exp.title);
     setEAmount(toEditableAmount(exp.amountPaise));
     setECategory(exp.category);
+    setEDate(toLocalDateInput(exp.expenseDate));
     setESource(exp.paymentSource);
     setEMethod(exp.paymentMethod);
     setEPaidBy(exp.paidByMemberId ?? activeMembers[0]?.id ?? '');
@@ -538,6 +574,12 @@ export const TripDashboardView: React.FC<{
         if (eSource === 'multi_payer') {
           throw new Error('Select Common Group Fund or Personal Member when editing an expense.');
         }
+        const originalDateStr =
+          editingExpenseOriginalDate !== null ? toLocalDateInput(editingExpenseOriginalDate) : '';
+        const updatedDateMs =
+          editingExpenseOriginalDate !== null && eDate === originalDateStr
+            ? editingExpenseOriginalDate
+            : parseDateInputToMs(eDate, editingExpenseOriginalDate ?? Date.now());
         await TripRepository.updateExpense({
           tripId: trip.id,
           expenseId: editingExpenseId,
@@ -549,6 +591,7 @@ export const TripDashboardView: React.FC<{
           paidByMemberId: eSource === 'personal_member' ? ePaidBy : undefined,
           splitMethod: eSplitMethod,
           splits: computedSplits,
+          expenseDate: updatedDateMs,
           actorUserId: userId,
         });
       } else if (eSource === 'multi_payer') {
@@ -570,11 +613,12 @@ export const TripDashboardView: React.FC<{
         }
 
         const now = Date.now();
+        const chosenDateMs = eDate === toLocalDateInput(now) ? now : parseDateInputToMs(eDate, now);
         const dup = await TripRepository.hasPotentialDuplicateExpense(
           trip.id,
           eTitle,
           totalPaise,
-          now
+          chosenDateMs
         );
         if (dup && !window.confirm('A similar expense was recently recorded. Save anyway?')) {
           return;
@@ -600,18 +644,19 @@ export const TripDashboardView: React.FC<{
             paidByMemberId: p.memberId,
             splitMethod: payers.length === 1 ? eSplitMethod : 'custom',
             splits: payerSplits,
-            expenseDate: now,
+            expenseDate: chosenDateMs,
             receiptFile: eReceiptFile ?? undefined,
             actorUserId: userId,
           });
         }
       } else {
         const now = Date.now();
+        const chosenDateMs = eDate === toLocalDateInput(now) ? now : parseDateInputToMs(eDate, now);
         const dup = await TripRepository.hasPotentialDuplicateExpense(
           trip.id,
           eTitle,
           totalPaise,
-          now
+          chosenDateMs
         );
         if (dup && !window.confirm('A similar expense was recently recorded. Save anyway?')) {
           return;
@@ -627,7 +672,7 @@ export const TripDashboardView: React.FC<{
           paidByMemberId: eSource === 'personal_member' ? ePaidBy : undefined,
           splitMethod: eSplitMethod,
           splits: computedSplits,
-          expenseDate: now,
+          expenseDate: chosenDateMs,
           receiptFile: eReceiptFile ?? undefined,
           actorUserId: userId,
         });
@@ -2214,22 +2259,35 @@ export const TripDashboardView: React.FC<{
               <div className="row-between" style={{ marginBottom: 8 }}>
                 <h3 style={{ margin: 0 }}>Planned Items ({items.length})</h3>
                 {items.length > 0 && canEdit && (
-                  <button
-                    className="btn btn-sm btn-primary"
-                    onClick={async () => {
-                      await TripRepository.updateTrip(
-                        trip.id,
-                        { budgetPaise: totalEstPaise },
-                        userId
-                      );
-                      await loadBundle();
-                      window.alert(
-                        `Trip target budget set to ${formatCurrency(totalEstPaise, cur)}`
-                      );
-                    }}
-                  >
-                    Set as Target Budget
-                  </button>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      style={{ color: '#DC2626', borderColor: '#FCA5A5' }}
+                      onClick={async () => {
+                        if (!window.confirm('Clear all planned budget items?')) return;
+                        await saveItems([]);
+                      }}
+                    >
+                      <Trash2 size={13} /> Clear All
+                    </button>
+                    <button
+                      className="btn btn-sm btn-primary"
+                      onClick={async () => {
+                        await TripRepository.updateTrip(
+                          trip.id,
+                          { budgetPaise: totalEstPaise },
+                          userId
+                        );
+                        await loadBundle();
+                        window.alert(
+                          `Trip target budget set to ${formatCurrency(totalEstPaise, cur)}`
+                        );
+                      }}
+                    >
+                      Set as Target Budget
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -2423,72 +2481,184 @@ export const TripDashboardView: React.FC<{
                           <option value="fastest">Fastest Time</option>
                         </select>
                       </div>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={trLoading}
-                        onClick={async () => {
-                          setTrError(null);
-                          setTrLoading(true);
-                          try {
-                            const rp = trip.plannedRoutePlan;
-                            const startToUse = trStart.trim() || rp?.startSpot || '';
-                            const stopsToUse = trStopInput.trim()
-                              ? [...trStops, trStopInput.trim()]
-                              : trStops.length > 0
-                                ? trStops
-                                : rp?.stops ?? [];
-                            if (trStopInput.trim()) {
-                              setTrStops(stopsToUse);
-                              setTrStopInput('');
-                            }
-                            if (!trStart.trim() && startToUse) setTrStart(startToUse);
-                            if (trStops.length === 0 && stopsToUse.length > 0) setTrStops(stopsToUse);
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-outline"
+                          onClick={() => setShowTrQuickKmCalc((prev) => !prev)}
+                        >
+                          Quick KM Calc
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={trLoading}
+                          onClick={async () => {
+                            setTrError(null);
+                            setTrLoading(true);
+                            try {
+                              const rp = trip.plannedRoutePlan;
+                              const startToUse = trStart.trim() || rp?.startSpot || '';
+                              const stopsToUse = trStopInput.trim()
+                                ? [...trStops, trStopInput.trim()]
+                                : trStops.length > 0
+                                  ? trStops
+                                  : rp?.stops ?? [];
+                              if (trStopInput.trim()) {
+                                setTrStops(stopsToUse);
+                                setTrStopInput('');
+                              }
+                              if (!trStart.trim() && startToUse) setTrStart(startToUse);
+                              if (trStops.length === 0 && stopsToUse.length > 0) setTrStops(stopsToUse);
 
-                            const mileageNum = Number.parseFloat(trMileage) || 18;
-                            const priceNum = Number.parseFloat(trPetrolPrice) || 105;
+                              const mileageNum = Number.parseFloat(trMileage) || 18;
+                              const priceNum = Number.parseFloat(trPetrolPrice) || 112;
 
-                            const sameRouteAsSaved =
-                              rp &&
-                              (rp.alternatives?.length ?? 0) > 0 &&
-                              (rp.routePreference ?? 'shortest') === trPreference &&
-                              rp.startSpot.trim().toLowerCase() === startToUse.trim().toLowerCase() &&
-                              rp.returnToStart === trReturn &&
-                              rp.stops.length === stopsToUse.length &&
-                              rp.stops.every(
-                                (s, idx) => s.trim().toLowerCase() === stopsToUse[idx].trim().toLowerCase()
+                              const sameRouteAsSaved =
+                                rp &&
+                                rp.routeVersion === CURRENT_ROUTE_VERSION &&
+                                (rp.alternatives?.length ?? 0) > 0 &&
+                                (rp.routePreference ?? 'shortest') === trPreference &&
+                                rp.startSpot.trim().toLowerCase() === startToUse.trim().toLowerCase() &&
+                                rp.returnToStart === trReturn &&
+                                rp.stops.length === stopsToUse.length &&
+                                rp.stops.every(
+                                  (s, idx) => s.trim().toLowerCase() === stopsToUse[idx].trim().toLowerCase()
+                                );
+
+                              const summary = sameRouteAsSaved
+                                ? recalculateRouteFuel(rp, mileageNum, priceNum)
+                                : await computeShortestRoute({
+                                    startSpot: startToUse,
+                                    stops: stopsToUse,
+                                    returnToStart: trReturn,
+                                    mileageKmPerL: mileageNum,
+                                    petrolPricePerL: priceNum,
+                                    routePreference: trPreference,
+                                  });
+                              await TripRepository.updateTrip(
+                                trip.id,
+                                { plannedRoutePlan: summary },
+                                userId
                               );
-
-                            const summary = sameRouteAsSaved
-                              ? recalculateRouteFuel(rp, mileageNum, priceNum)
-                              : await computeShortestRoute({
-                                  startSpot: startToUse,
-                                  stops: stopsToUse,
-                                  returnToStart: trReturn,
-                                  mileageKmPerL: mileageNum,
-                                  petrolPricePerL: priceNum,
-                                  routePreference: trPreference,
-                                });
-                            await TripRepository.updateTrip(
-                              trip.id,
-                              { plannedRoutePlan: summary },
-                              userId
-                            );
-                            await loadBundle();
-                          } catch (err) {
-                            setTrError(err instanceof Error ? err.message : String(err));
-                          } finally {
-                            setTrLoading(false);
-                          }
-                        }}
-                      >
-                        {trLoading ? 'Calculating...' : 'Optimize Route & Map'}
-                      </button>
+                              await loadBundle();
+                            } catch (err) {
+                              setTrError(err instanceof Error ? err.message : String(err));
+                            } finally {
+                              setTrLoading(false);
+                            }
+                          }}
+                        >
+                          {trLoading ? 'Calculating...' : 'Optimize Route & Map'}
+                        </button>
+                      </div>
                     </div>
+
+                    {showTrQuickKmCalc && (() => {
+                      const km = Number.parseFloat(trManualKm) || 0;
+                      const mileageNum = Number.parseFloat(trMileage) || 0;
+                      const priceNum = Number.parseFloat(trPetrolPrice) || 0;
+                      const valid = km > 0 && mileageNum > 0 && priceNum > 0;
+                      const liters = valid ? Math.round((km / mileageNum) * 10) / 10 : 0;
+                      const paise = valid ? Math.round((km / mileageNum) * priceNum * 100) : 0;
+                      return (
+                        <div
+                          style={{
+                            marginBottom: 10,
+                            padding: 10,
+                            borderRadius: 10,
+                            background: 'var(--surface-alt)',
+                            border: '1px solid var(--border)',
+                          }}
+                        >
+                          <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                            <div style={{ flex: '1 1 160px' }}>
+                              <label className="label" style={{ marginBottom: 4 }}>
+                                Total Distance (km)
+                              </label>
+                              <input
+                                className="field"
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                placeholder="e.g. 150"
+                                value={trManualKm}
+                                onChange={(e) => setTrManualKm(e.target.value)}
+                                style={{ marginBottom: 0 }}
+                              />
+                            </div>
+                            <div style={{ textAlign: 'right', minWidth: 140 }}>
+                              <div className="text-muted" style={{ fontSize: 12 }}>
+                                Fuel: <strong>{liters} L</strong>
+                              </div>
+                              <strong className="text-teal" style={{ fontSize: 15 }}>
+                                {formatCurrency(paise, cur)}
+                              </strong>
+                            </div>
+                          </div>
+                          {valid && (
+                            <div style={{ marginTop: 8, display: 'flex', justifyContent: 'flex-end' }}>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-teal"
+                                onClick={() =>
+                                  saveItems([
+                                    ...items,
+                                    {
+                                      id: `${Date.now()}-petrol-km`,
+                                      title: `Petrol (${km} km)`,
+                                      amountPaise: paise,
+                                      isPerPerson: false,
+                                    },
+                                  ])
+                                }
+                              >
+                                + Add Petrol to Plan
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </>
                 )}
 
-                {trip.plannedRoutePlan && (
+                {trip.plannedRoutePlan && (() => {
+                  const appendSpotToTripRoute = async (
+                    spotLabel: string,
+                    place?: { label: string; lat: number; lon: number }
+                  ) => {
+                    const clean = spotLabel.trim();
+                    if (!clean || !trip.plannedRoutePlan) return;
+                    if (place) cacheSelectedPlace(place);
+                    const rp = trip.plannedRoutePlan;
+                    const nextStops = [...rp.stops, clean];
+                    setTrStops(nextStops);
+                    setTrLoading(true);
+                    setTrError(null);
+                    try {
+                      const updated = await computeShortestRoute({
+                        startSpot: rp.startSpot,
+                        stops: nextStops,
+                        returnToStart: rp.returnToStart,
+                        mileageKmPerL: rp.mileageKmPerL,
+                        petrolPricePerL: rp.petrolPricePerL,
+                        routePreference: rp.routePreference ?? trPreference,
+                      });
+                      await TripRepository.updateTrip(
+                        trip.id,
+                        { plannedRoutePlan: updated },
+                        userId
+                      );
+                      await loadBundle();
+                    } catch (err) {
+                      setTrError(err instanceof Error ? err.message : String(err));
+                    } finally {
+                      setTrLoading(false);
+                    }
+                  };
+
+                  return (
                   <div
                     style={{
                       padding: 12,
@@ -2502,101 +2672,9 @@ export const TripDashboardView: React.FC<{
                       onAddWaypoint={
                         !canEdit
                           ? undefined
-                          : async (place) => {
-                              cacheSelectedPlace(place);
-                              const rp = trip.plannedRoutePlan!;
-                              const nextStops = [...rp.stops, place.label];
-                              setTrStops(nextStops);
-                              setTrLoading(true);
-                              setTrError(null);
-                              try {
-                                const updated = await computeShortestRoute({
-                                  startSpot: rp.startSpot,
-                                  stops: nextStops,
-                                  returnToStart: rp.returnToStart,
-                                  mileageKmPerL: rp.mileageKmPerL,
-                                  petrolPricePerL: rp.petrolPricePerL,
-                                  routePreference: rp.routePreference ?? trPreference,
-                                });
-                                await TripRepository.updateTrip(
-                                  trip.id,
-                                  { plannedRoutePlan: updated },
-                                  userId
-                                );
-                                await loadBundle();
-                              } catch (err) {
-                                setTrError(err instanceof Error ? err.message : String(err));
-                              } finally {
-                                setTrLoading(false);
-                              }
-                            }
+                          : (place) => appendSpotToTripRoute(place.label, place)
                       }
                     />
-
-                    {(trip.plannedRoutePlan.alternatives?.length ?? 0) > 1 && (
-                      <div style={{ marginBottom: 10 }}>
-                        <strong style={{ display: 'block', marginBottom: 6, fontSize: 12 }}>
-                          Choose Route Option:
-                        </strong>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          {trip.plannedRoutePlan.alternatives!.map((opt, idx) => {
-                            const isSel = (trip.plannedRoutePlan!.selectedOptionIndex ?? 0) === idx;
-                            const seq = [opt.legs[0]?.from, ...opt.legs.map((l) => l.to)]
-                              .filter(Boolean)
-                              .join(' → ');
-                            return (
-                              <button
-                                key={idx}
-                                type="button"
-                                disabled={trLoading}
-                                onClick={async () => {
-                                  if (isSel) return;
-                                  setTrLoading(true);
-                                  try {
-                                    const updated = await switchRouteOption(
-                                      trip.plannedRoutePlan!,
-                                      idx
-                                    );
-                                    await TripRepository.updateTrip(
-                                      trip.id,
-                                      { plannedRoutePlan: updated },
-                                      userId
-                                    );
-                                    await loadBundle();
-                                  } finally {
-                                    setTrLoading(false);
-                                  }
-                                }}
-                                style={{
-                                  textAlign: 'left',
-                                  padding: '8px 10px',
-                                  borderRadius: 10,
-                                  cursor: 'pointer',
-                                  border: isSel
-                                    ? '1.5px solid var(--teal)'
-                                    : '1px solid var(--border)',
-                                  background: isSel
-                                    ? 'rgba(13, 148, 136, 0.12)'
-                                    : 'var(--surface)',
-                                  color: 'var(--text)',
-                                }}
-                              >
-                                <div className="row-between" style={{ fontSize: 12 }}>
-                                  <strong>{opt.label}</strong>
-                                  <strong className="text-teal">
-                                    {opt.totalDistanceKm} km • {formatDuration(opt.totalDurationMinutes)} •{' '}
-                                    {formatCurrency(opt.estimatedPetrolPaise, cur)}
-                                  </strong>
-                                </div>
-                                <div className="text-muted" style={{ marginTop: 2, fontSize: 11 }}>
-                                  {seq}
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
 
                     {trip.plannedRoutePlan.originalDistanceKm !== undefined && (
                       <div
@@ -2726,50 +2804,7 @@ export const TripDashboardView: React.FC<{
                       )
                     )}
 
-                    <div className="row-between" style={{ marginBottom: 6 }}>
-                      <strong>
-                        {(trip.plannedRoutePlan.selectedOptionIndex ?? 0) === 0
-                          ? 'Best Route Order'
-                          : `Option ${(trip.plannedRoutePlan.selectedOptionIndex ?? 0) + 1} Route Order`}
-                      </strong>
-                      <span className="chip active">
-                        {trip.plannedRoutePlan.totalDistanceKm} km •{' '}
-                        {formatDuration(trip.plannedRoutePlan.totalDurationMinutes)}
-                      </span>
-                    </div>
-                    {trip.plannedRoutePlan.legs.map((leg, idx) => (
-                      <div key={idx} className="row-between" style={{ padding: '4px 0', fontSize: 13 }}>
-                        <span>{idx + 1}. {leg.from} → {leg.to}</span>
-                        <strong>{leg.distanceKm} km ({formatDuration(leg.durationMinutes)})</strong>
-                      </div>
-                    ))}
-                    {(trip.plannedRoutePlan.highwaysUsed?.length ?? 0) > 0 && (
-                      <div style={{ marginTop: 8, fontSize: 12 }}>
-                        <strong>Highways: </strong>
-                        <span className="text-muted">
-                          {trip.plannedRoutePlan.highwaysUsed!.join(', ')}
-                        </span>
-                      </div>
-                    )}
-                    <div style={{ marginTop: 8, fontSize: 12 }}>
-                      <strong>
-                        Toll Plazas ({trip.plannedRoutePlan.tollPlazas?.length ?? 0}):{' '}
-                      </strong>
-                      {(trip.plannedRoutePlan.tollPlazas?.length ?? 0) > 0 ? (
-                        <span className="text-muted">
-                          {trip.plannedRoutePlan.tollPlazas!.map((t) => t.name).join(' • ')} (Est.{' '}
-                          {formatCurrency(trip.plannedRoutePlan.estimatedTollPaise ?? 0, cur)})
-                        </span>
-                      ) : (
-                        <span className="text-muted">No major toll booths detected on route</span>
-                      )}
-                    </div>
-                    <div className="row-between" style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
-                      <span>Est. Fuel: <strong>{trip.plannedRoutePlan.estimatedFuelLiters} L</strong></span>
-                      <strong className="text-teal">
-                        Petrol: {formatCurrency(trip.plannedRoutePlan.estimatedPetrolPaise, cur)}
-                      </strong>
-                    </div>
+                    <RouteSummaryDetails routePlan={trip.plannedRoutePlan} currency={cur} />
                     <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
                       <a
                         href={trip.plannedRoutePlan.googleMapsUrl}
@@ -2799,28 +2834,28 @@ export const TripDashboardView: React.FC<{
                           + Add Petrol to Plan
                         </button>
                       )}
-                      {canEdit && (trip.plannedRoutePlan.estimatedTollPaise ?? 0) > 0 && (
+                      {canEdit && (
                         <button
                           type="button"
                           className="btn btn-sm btn-outline"
-                          onClick={() =>
-                            saveItems([
-                              ...items,
-                              {
-                                id: `${Date.now()}-toll`,
-                                title: `Toll (${trip.plannedRoutePlan!.tollPlazas?.length ?? 0} Plazas)`,
-                                amountPaise: trip.plannedRoutePlan!.estimatedTollPaise ?? 0,
-                                isPerPerson: false,
-                              },
-                            ])
-                          }
+                          style={{ color: '#DC2626', borderColor: '#FCA5A5' }}
+                          onClick={async () => {
+                            if (!window.confirm('Delete saved route plan?')) return;
+                            await TripRepository.updateTrip(
+                              trip.id,
+                              { plannedRoutePlan: undefined },
+                              userId
+                            );
+                            await loadBundle();
+                          }}
                         >
-                          + Add Toll to Plan
+                          <Trash2 size={14} /> Delete Route
                         </button>
                       )}
                     </div>
                   </div>
-                )}
+                  );
+                })()}
               </div>
             </>
           );
@@ -2860,7 +2895,7 @@ export const TripDashboardView: React.FC<{
         )}
       </main>
 
-      {canEdit && (
+      {canEdit && tab !== 'planner' && (
         <button className="fab" onClick={openExpenseModal}>
           <Plus size={18} /> Add Expense
         </button>
@@ -3278,16 +3313,30 @@ export const TripDashboardView: React.FC<{
                   })()}
                 </div>
               )}
-              <label className="label">Split Method</label>
-              <select
-                className="field"
-                value={eSplitMethod}
-                onChange={(e) => setESplitMethod(e.target.value as SplitMethod)}
-              >
-                <option value="equal">Equal Split</option>
-                <option value="selected_members">Selected Members</option>
-                <option value="custom">Custom Split</option>
-              </select>
+              <div className="grid-2">
+                <div>
+                  <label className="label">Split Method</label>
+                  <select
+                    className="field"
+                    value={eSplitMethod}
+                    onChange={(e) => setESplitMethod(e.target.value as SplitMethod)}
+                  >
+                    <option value="equal">Equal Split</option>
+                    <option value="selected_members">Selected Members</option>
+                    <option value="custom">Custom Split</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="label">Date *</label>
+                  <input
+                    className="field"
+                    type="date"
+                    value={eDate}
+                    onChange={(e) => setEDate(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
 
               {eSplitMethod === 'selected_members' && (
                 <div className="chip-row">

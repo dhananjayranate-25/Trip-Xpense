@@ -1237,10 +1237,17 @@ export const TripDashboardView: React.FC<{
                       title="Edit Member"
                       onClick={() => {
                         const raw = members.find((x) => x.id === m.memberId);
+                        const initContrib = contributions.find(
+                          (c) => !c.isDeleted && c.memberId === m.memberId && c.isInitial
+                        );
                         setEditingMemberId(m.memberId);
                         setMName(m.fullName);
                         setMPhone(raw?.phone ?? '');
                         setMRole(m.role);
+                        setMInitAmt(
+                          initContrib ? String(initContrib.amountPaise / 100) : '0'
+                        );
+                        setMInitMethod(initContrib ? initContrib.paymentMethod : 'cash');
                         setModalError(null);
                         openModal('add_member');
                       }}
@@ -2912,6 +2919,7 @@ export const TripDashboardView: React.FC<{
                 setModalError(null);
                 try {
                   if (editingMemberId) {
+                    const initPaise = mInitAmt.trim() ? parseToPaise(mInitAmt) : 0;
                     await TripRepository.updateMember({
                       tripId: trip.id,
                       memberId: editingMemberId,
@@ -2920,6 +2928,41 @@ export const TripDashboardView: React.FC<{
                       role: mRole,
                       actorUserId: userId,
                     });
+                    const existingInit = contributions.find(
+                      (c) => !c.isDeleted && c.memberId === editingMemberId && c.isInitial
+                    );
+                    if (existingInit) {
+                      if (initPaise <= 0) {
+                        await TripRepository.softDeleteContribution(
+                          trip.id,
+                          existingInit.id,
+                          userId
+                        );
+                      } else if (
+                        initPaise !== existingInit.amountPaise ||
+                        mInitMethod !== existingInit.paymentMethod
+                      ) {
+                        await TripRepository.updateContribution({
+                          tripId: trip.id,
+                          contributionId: existingInit.id,
+                          memberId: editingMemberId,
+                          amountPaise: initPaise,
+                          paymentMethod: mInitMethod,
+                          description: existingInit.description || 'Initial Contribution',
+                          actorUserId: userId,
+                        });
+                      }
+                    } else if (initPaise > 0) {
+                      await TripRepository.addContribution({
+                        tripId: trip.id,
+                        memberId: editingMemberId,
+                        amountPaise: initPaise,
+                        paymentMethod: mInitMethod,
+                        isInitial: true,
+                        description: 'Initial Contribution',
+                        actorUserId: userId,
+                      });
+                    }
                   } else {
                     const initPaise = mInitAmt.trim() ? parseToPaise(mInitAmt) : 0;
                     await TripRepository.addMember({
@@ -2963,34 +3006,32 @@ export const TripDashboardView: React.FC<{
                 <option value="member">Member</option>
                 <option value="viewer">Viewer</option>
               </select>
-              {!editingMemberId && (
-                <div className="grid-2">
-                  <div>
-                    <label className="label">Initial Contribution</label>
-                    <input
-                      className="field"
-                      type="number"
-                      step="0.01"
-                      value={mInitAmt}
-                      onChange={(e) => setMInitAmt(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label className="label">Payment Method</label>
-                    <select
-                      className="field"
-                      value={mInitMethod}
-                      onChange={(e) => setMInitMethod(e.target.value as PaymentMethod)}
-                    >
-                      {PAYMENT_METHODS.map((pm) => (
-                        <option key={pm.value} value={pm.value}>
-                          {pm.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+              <div className="grid-2">
+                <div>
+                  <label className="label">Initial Contribution</label>
+                  <input
+                    className="field"
+                    type="number"
+                    step="0.01"
+                    value={mInitAmt}
+                    onChange={(e) => setMInitAmt(e.target.value)}
+                  />
                 </div>
-              )}
+                <div>
+                  <label className="label">Payment Method</label>
+                  <select
+                    className="field"
+                    value={mInitMethod}
+                    onChange={(e) => setMInitMethod(e.target.value as PaymentMethod)}
+                  >
+                    {PAYMENT_METHODS.map((pm) => (
+                      <option key={pm.value} value={pm.value}>
+                        {pm.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
               <div className="row-between">
                 <button type="button" className="btn btn-outline" onClick={closeModal}>
                   Cancel

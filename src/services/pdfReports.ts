@@ -48,6 +48,15 @@ function getIncludedSplits(list: ExpenseSplit[]): ExpenseSplit[] {
   return list.filter((x) => !x.isDeleted && x.sharePaise > 0);
 }
 
+function formatSplitNamesTwoPerLine(names: string[]): string {
+  if (names.length === 0) return '-';
+  const lines: string[] = [];
+  for (let i = 0; i < names.length; i += 2) {
+    lines.push(names.slice(i, i + 2).join(', '));
+  }
+  return lines.join('\n');
+}
+
 function pdfCurrencyPrefix(code: string): string {
   const upper = code.toUpperCase();
   const map: Record<string, string> = {
@@ -228,6 +237,7 @@ function baseTableStyles(
 ) {
   return {
     theme: 'plain' as const,
+    rowPageBreak: 'avoid' as const,
     margin: { left: PAGE_MARGIN, right: PAGE_MARGIN, bottom: 18 },
     headStyles: {
       fillColor: headColor,
@@ -461,10 +471,9 @@ export async function exportCompleteTripPdf(params: {
         head: [['Date', 'Title', 'Paid By', 'Method', 'Total Bill', 'Split With', 'Amount']],
         body: expenses.map((e) => {
           const includedSplits = getIncludedSplits(splitsByExpenseId.get(e.id) ?? []);
-          const splitNames =
-            includedSplits.length > 0
-              ? includedSplits.map((s) => memberNameById[s.memberId] ?? 'Member').join(', ')
-              : '-';
+          const splitNames = formatSplitNamesTwoPerLine(
+            includedSplits.map((s) => memberNameById[s.memberId] ?? 'Member')
+          );
           const totalBillText =
             includedSplits.length > 0
               ? `${fmtPdfMoney(e.amountPaise, cur)} / ${includedSplits.length}`
@@ -483,9 +492,13 @@ export async function exportCompleteTripPdf(params: {
           ];
         }),
         columnStyles: {
+          0: { cellWidth: 23 },
           1: { fontStyle: 'bold' },
-          4: { halign: 'right' },
-          6: { halign: 'right', fontStyle: 'bold' },
+          2: { cellWidth: 24 },
+          3: { cellWidth: 16 },
+          4: { halign: 'right', cellWidth: 26 },
+          5: { cellWidth: 35 },
+          6: { halign: 'right', fontStyle: 'bold', cellWidth: 22 },
         },
       });
     } else {
@@ -683,10 +696,9 @@ export async function exportMemberPdf(params: {
         head: [['Date', 'Expense', 'Total Bill', 'Split With', 'Your Share']],
         body: activeExpenses.map((exp) => {
           const includedSplits = getIncludedSplits(splitsByExpenseId.get(exp.id) ?? []);
-          const splitNames =
-            includedSplits.length > 0
-              ? includedSplits.map((x) => memberNameById[x.memberId] ?? 'Member').join(', ')
-              : '-';
+          const splitNames = formatSplitNamesTwoPerLine(
+            includedSplits.map((x) => memberNameById[x.memberId] ?? 'Member')
+          );
           const totalBillText =
             includedSplits.length > 0
               ? `${fmtPdfMoney(exp.amountPaise, cur)} / ${includedSplits.length}`
@@ -701,9 +713,11 @@ export async function exportMemberPdf(params: {
           ];
         }),
         columnStyles: {
+          0: { cellWidth: 24 },
           1: { fontStyle: 'bold' },
-          2: { halign: 'right' },
-          4: { halign: 'right', fontStyle: 'bold' },
+          2: { halign: 'right', cellWidth: 28 },
+          3: { cellWidth: 42 },
+          4: { halign: 'right', fontStyle: 'bold', cellWidth: 24 },
         },
       });
     } else {

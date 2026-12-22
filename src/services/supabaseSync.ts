@@ -147,15 +147,20 @@ export async function syncWithSupabase(isOnline: boolean): Promise<SupabaseSyncR
     }
   }
 
-  // 2. Pull latest shared records from Supabase into IndexedDB (Last-Write-Wins)
+  // 2. Pull ALL shared records from Supabase into IndexedDB (paginated past PostgREST 1,000-row limit)
   let pulled = 0;
+  const PAGE_SIZE = 1000;
   try {
-    const { data, error } = await supabase
-      .from('trip_records')
-      .select('entity_type, entity_id, payload, updated_at');
-    if (error) throw error;
+    let from = 0;
+    while (true) {
+      const { data, error } = await supabase
+        .from('trip_records')
+        .select('entity_type, entity_id, payload, updated_at')
+        .order('id', { ascending: true })
+        .range(from, from + PAGE_SIZE - 1);
+      if (error) throw error;
+      if (!data || data.length === 0) break;
 
-    if (data) {
       for (const row of data) {
         const store = row.entity_type as SyncableStore;
         if (!SYNCABLE_STORES.has(store)) continue;
@@ -189,6 +194,9 @@ export async function syncWithSupabase(isOnline: boolean): Promise<SupabaseSyncR
           pulled++;
         }
       }
+
+      if (data.length < PAGE_SIZE) break;
+      from += PAGE_SIZE;
     }
   } catch (err) {
     const remaining = (await idb.getAll('sync_queue')).filter(

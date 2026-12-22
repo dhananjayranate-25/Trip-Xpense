@@ -71,6 +71,9 @@ export interface Trip {
   currency: string;
   status: TripStatus;
   budgetPaise?: number;
+  manualCashPaise?: number;
+  manualOnlinePaise?: number;
+  manualCashOnlineSetAt?: number;
   plannedBudgetItems?: PlannedBudgetItem[];
   plannedRoutePlan?: RoutePlanSummary;
   notepadItems?: TripNoteItem[];

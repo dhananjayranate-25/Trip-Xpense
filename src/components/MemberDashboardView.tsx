@@ -20,8 +20,10 @@ export const MemberDashboardView: React.FC<{
   const personalExpenses = expenses.filter(
     (e) => e.paymentSource === 'personal_member' && e.paidByMemberId === member.memberId
   );
-  const memberSplits = splits.filter((s) => s.memberId === member.memberId);
   const expenseById = Object.fromEntries(expenses.map((e) => [e.id, e]));
+  const memberSplits = splits.filter(
+    (s) => s.memberId === member.memberId && !s.isDeleted && (expenseById[s.expenseId] || s.sharePaise > 0)
+  );
 
   return (
     <div className="app-shell">
@@ -141,7 +143,9 @@ export const MemberDashboardView: React.FC<{
         ) : (
           memberSplits.map((s) => {
             const exp = expenseById[s.expenseId];
-            const expSplits = splits.filter((x) => x.expenseId === s.expenseId);
+            const expSplits = splits.filter(
+              (x) => x.expenseId === s.expenseId && !x.isDeleted && x.sharePaise > 0
+            );
             const isExpanded = expandedSplitExpenseId === s.expenseId;
             return (
               <div key={s.id} className="card">

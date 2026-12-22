@@ -145,6 +145,9 @@ export function computeTripSummary(params: {
   accounts: Account[];
   transactions: AccountTransaction[];
   memberSummaries: MemberFinancialSummary[];
+  manualCashPaise?: number;
+  manualOnlinePaise?: number;
+  manualCashOnlineSetAt?: number;
 }): TripFinancialSummary {
   const activeContribs = params.contributions.filter((c) => !c.isDeleted);
   const activeExpenses = params.expenses.filter((e) => !e.isDeleted);
@@ -169,22 +172,59 @@ export function computeTripSummary(params: {
     activeAccounts.filter((a) => a.accountType === 'common_online').map((a) => a.id)
   );
 
-  let ledgerCash = 0;
-  let ledgerOnline = 0;
+  // Derive cash & online directly from real contributions and common-fund expenses
+  // plus explicit internal transfers, so stale/orphan ledger rows never corrupt totals.
+  let derivedCash = 0;
+  let derivedOnline = 0;
+  for (const c of activeContribs) {
+    if (c.paymentMethod === 'cash') derivedCash += c.amountPaise;
+    else derivedOnline += c.amountPaise;
+  }
+  for (const e of activeExpenses) {
+    if (e.paymentSource !== 'common_fund') continue;
+    if (e.paymentMethod === 'cash') derivedCash -= e.amountPaise;
+    else derivedOnline -= e.amountPaise;
+  }
   for (const tx of activeTx) {
+    if (tx.transactionType !== 'internal_transfer') continue;
     if (tx.destinationAccountId) {
-      if (commonCashIds.has(tx.destinationAccountId)) ledgerCash += tx.amountPaise;
-      else if (commonOnlineIds.has(tx.destinationAccountId)) ledgerOnline += tx.amountPaise;
+      if (commonCashIds.has(tx.destinationAccountId)) derivedCash += tx.amountPaise;
+      else if (commonOnlineIds.has(tx.destinationAccountId)) derivedOnline += tx.amountPaise;
     }
     if (tx.sourceAccountId) {
-      if (commonCashIds.has(tx.sourceAccountId)) ledgerCash -= tx.amountPaise;
-      else if (commonOnlineIds.has(tx.sourceAccountId)) ledgerOnline -= tx.amountPaise;
+      if (commonCashIds.has(tx.sourceAccountId)) derivedCash -= tx.amountPaise;
+      else if (commonOnlineIds.has(tx.sourceAccountId)) derivedOnline -= tx.amountPaise;
     }
   }
 
-  const remainingGroupFund = ledgerCash + ledgerOnline;
+  const hasManualSplit =
+    params.manualCashPaise !== undefined || params.manualOnlinePaise !== undefined;
+  let availableCash = derivedCash;
+  let availableOnline = derivedOnline;
+
+  if (hasManualSplit) {
+    availableCash = params.manualCashPaise ?? 0;
+    availableOnline = params.manualOnlinePaise ?? 0;
+    if (params.manualCashOnlineSetAt !== undefined) {
+      const setAt = params.manualCashOnlineSetAt;
+      for (const c of activeContribs) {
+        if (c.createdAt <= setAt) continue;
+        if (c.paymentMethod === 'cash') availableCash += c.amountPaise;
+        else availableOnline += c.amountPaise;
+      }
+      for (const e of activeExpenses) {
+        if (e.paymentSource !== 'common_fund' || e.createdAt <= setAt) continue;
+        if (e.paymentMethod === 'cash') availableCash -= e.amountPaise;
+        else availableOnline -= e.amountPaise;
+      }
+    }
+  }
+
   const expectedRemaining = totalContributions - commonFundExpenses;
-  const discrepancy = remainingGroupFund - expectedRemaining;
+  const remainingGroupFund = expectedRemaining;
+  const discrepancy = hasManualSplit
+    ? availableCash + availableOnline - expectedRemaining
+    : 0;
 
   const pendingSettlements = params.memberSummaries.reduce(
     (s, m) => s + m.amountToPayPaise,
@@ -196,8 +236,8 @@ export function computeTripSummary(params: {
     totalExpensesPaise: totalExpenses,
     commonFundExpensesPaise: commonFundExpenses,
     personalMemberExpensesPaise: personalExpenses,
-    availableCommonCashPaise: ledgerCash,
-    availableCommonOnlinePaise: ledgerOnline,
+    availableCommonCashPaise: availableCash,
+    availableCommonOnlinePaise: availableOnline,
     remainingGroupFundPaise: remainingGroupFund,
     totalPendingSettlementsPaise: pendingSettlements,
     isReconciled: discrepancy === 0,

@@ -273,10 +273,9 @@ export const TripDashboardView: React.FC<{
   const [cMethod, setCMethod] = useState<PaymentMethod>('gpay');
   const [cDesc, setCDesc] = useState('Extra Contribution');
 
-  // Transfer state
-  const [tCashToOnline, setTCashToOnline] = useState(true);
-  const [tAmount, setTAmount] = useState('');
-  const [tDesc, setTDesc] = useState('');
+  // Cash & Online direct balance state
+  const [cashInput, setCashInput] = useState('');
+  const [onlineInput, setOnlineInput] = useState('');
 
   // Add Expense state
   const [eTitle, setETitle] = useState('');
@@ -406,6 +405,9 @@ export const TripDashboardView: React.FC<{
     accounts,
     transactions,
     memberSummaries,
+    manualCashPaise: trip?.manualCashPaise,
+    manualOnlinePaise: trip?.manualOnlinePaise,
+    manualCashOnlineSetAt: trip?.manualCashOnlineSetAt,
   });
   const suggestions = optimizeSettlements(memberSummaries);
   const memberNameById = Object.fromEntries(members.map((m) => [m.id, m.fullName]));
@@ -975,14 +977,13 @@ export const TripDashboardView: React.FC<{
                   <button
                     className="btn btn-outline btn-sm"
                     onClick={() => {
-                      setTCashToOnline(true);
-                      setTAmount('');
-                      setTDesc('');
+                      setCashInput(toEditableAmount(summary.availableCommonCashPaise));
+                      setOnlineInput(toEditableAmount(summary.availableCommonOnlinePaise));
                       setModalError(null);
                       openModal('transfer');
                     }}
                   >
-                    <ArrowLeftRight size={15} /> Cash ↔ Online
+                    <ArrowLeftRight size={15} /> Cash & Online
                   </button>
                 </>
               )}
@@ -1346,14 +1347,13 @@ export const TripDashboardView: React.FC<{
                 <button
                   className="btn btn-sm btn-outline"
                   onClick={() => {
-                    setTCashToOnline(true);
-                    setTAmount('');
-                    setTDesc('');
+                    setCashInput(toEditableAmount(summary.availableCommonCashPaise));
+                    setOnlineInput(toEditableAmount(summary.availableCommonOnlinePaise));
                     setModalError(null);
                     openModal('transfer');
                   }}
                 >
-                  <ArrowLeftRight size={14} /> Transfer
+                  <ArrowLeftRight size={14} /> Cash & Online
                 </button>
               )}
             </div>
@@ -3135,18 +3135,22 @@ export const TripDashboardView: React.FC<{
       {modal === 'transfer' && (
         <div className="modal-backdrop" onClick={closeModal}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0 }}>Internal Account Transfer</h3>
+            <h3 style={{ marginTop: 0 }}>Cash & Online Balance</h3>
+            <p className="text-muted" style={{ fontSize: 13, marginTop: -4, marginBottom: 12 }}>
+              Enter how much money is currently in Cash and how much is Online. You can change these anytime.
+            </p>
             {modalError && <p className="text-error">{modalError}</p>}
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
                 setModalError(null);
                 try {
-                  await TripRepository.transferBetweenCommonAccounts({
+                  const cashPaise = cashInput.trim() === '' ? 0 : parseToPaise(cashInput);
+                  const onlinePaise = onlineInput.trim() === '' ? 0 : parseToPaise(onlineInput);
+                  await TripRepository.updateTripCashOnline({
                     tripId: trip.id,
-                    cashToOnline: tCashToOnline,
-                    amountPaise: parseToPaise(tAmount),
-                    description: tDesc,
+                    cashPaise,
+                    onlinePaise,
                     actorUserId: userId,
                   });
                   closeModal();
@@ -3156,40 +3160,75 @@ export const TripDashboardView: React.FC<{
                 }
               }}
             >
-              <div className="grid-2" style={{ marginBottom: 10 }}>
-                <button
-                  type="button"
-                  className={`btn ${tCashToOnline ? 'btn-primary' : 'btn-outline'}`}
-                  onClick={() => setTCashToOnline(true)}
-                >
-                  Cash → Online
-                </button>
-                <button
-                  type="button"
-                  className={`btn ${!tCashToOnline ? 'btn-primary' : 'btn-outline'}`}
-                  onClick={() => setTCashToOnline(false)}
-                >
-                  Online → Cash
-                </button>
-              </div>
-              <label className="label">Amount *</label>
+              <label className="label">Cash Amount ({cur})</label>
               <input
                 className="field"
                 type="number"
                 step="0.01"
-                value={tAmount}
-                onChange={(e) => setTAmount(e.target.value)}
-                required
+                placeholder="e.g. 3000"
+                value={cashInput}
+                onChange={(e) => setCashInput(e.target.value)}
               />
-              <label className="label">Notes (Optional)</label>
-              <input className="field" value={tDesc} onChange={(e) => setTDesc(e.target.value)} />
-              <div className="row-between">
+              <label className="label">Online Amount ({cur})</label>
+              <input
+                className="field"
+                type="number"
+                step="0.01"
+                placeholder="e.g. 2000"
+                value={onlineInput}
+                onChange={(e) => setOnlineInput(e.target.value)}
+              />
+              <div
+                className="card"
+                style={{ padding: '10px 12px', marginBottom: 12, fontSize: 13 }}
+              >
+                <div className="row-between">
+                  <span className="text-muted">Cash + Online Total</span>
+                  <strong>
+                    {formatCurrency(
+                      (cashInput.trim() === '' ? 0 : Math.round(Number(cashInput) * 100) || 0) +
+                        (onlineInput.trim() === '' ? 0 : Math.round(Number(onlineInput) * 100) || 0),
+                      cur
+                    )}
+                  </strong>
+                </div>
+                <div className="row-between" style={{ marginTop: 4 }}>
+                  <span className="text-muted">Remaining Group Fund</span>
+                  <strong>{formatCurrency(summary.remainingGroupFundPaise, cur)}</strong>
+                </div>
+              </div>
+              <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
                 <button type="button" className="btn btn-outline" onClick={closeModal}>
                   Cancel
                 </button>
-                <button type="submit" className="btn btn-primary">
-                  Transfer Funds
-                </button>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  {(trip.manualCashPaise !== undefined || trip.manualOnlinePaise !== undefined) && (
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={async () => {
+                        setModalError(null);
+                        try {
+                          await TripRepository.updateTripCashOnline({
+                            tripId: trip.id,
+                            cashPaise: undefined,
+                            onlinePaise: undefined,
+                            actorUserId: userId,
+                          });
+                          closeModal();
+                          await loadBundle();
+                        } catch (err) {
+                          setModalError(err instanceof Error ? err.message : String(err));
+                        }
+                      }}
+                    >
+                      Auto
+                    </button>
+                  )}
+                  <button type="submit" className="btn btn-primary">
+                    Save Cash & Online
+                  </button>
+                </div>
               </div>
             </form>
           </div>

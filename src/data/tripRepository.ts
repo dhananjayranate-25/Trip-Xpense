@@ -316,6 +316,38 @@ export const TripRepository = {
     await enqueueSync('trips', tripId, 'upsert', { ...updated }, tripId);
   },
 
+  async updateTripCashOnline(params: {
+    tripId: string;
+    cashPaise?: number;
+    onlinePaise?: number;
+    actorUserId: string;
+  }): Promise<void> {
+    const db = await getDb();
+    const trip = await db.get('trips', params.tripId);
+    if (!trip) throw new Error('Trip not found.');
+    const isReset = params.cashPaise === undefined && params.onlinePaise === undefined;
+    const updated: Trip = {
+      ...trip,
+      manualCashPaise: params.cashPaise,
+      manualOnlinePaise: params.onlinePaise,
+      manualCashOnlineSetAt: isReset ? undefined : nowMs(),
+      syncStatus: 'sync_pending',
+      updatedAt: nowMs(),
+    };
+    await db.put('trips', updated);
+    await logAudit(
+      params.tripId,
+      'trip',
+      params.tripId,
+      'update_cash_online',
+      params.actorUserId,
+      params.cashPaise === undefined && params.onlinePaise === undefined
+        ? 'Reset Cash/Online balance to auto-calculated'
+        : `Set Cash: ${formatCurrency(params.cashPaise ?? 0, trip.currency)}, Online: ${formatCurrency(params.onlinePaise ?? 0, trip.currency)}`
+    );
+    await enqueueSync('trips', params.tripId, 'upsert', { ...updated }, params.tripId);
+  },
+
   async softDeleteTrip(tripId: string, actorUserId: string): Promise<void> {
     const db = await getDb();
     const trip = await db.get('trips', tripId);

@@ -217,6 +217,9 @@ export function computeTripSummary(params: {
         if (e.paymentMethod === 'cash') availableCash -= e.amountPaise;
         else availableOnline -= e.amountPaise;
       }
+      // Prevent manual Cash/Online from dropping below ₹0 when not yet funded
+      availableCash = Math.max(0, availableCash);
+      availableOnline = Math.max(0, availableOnline);
     }
   }
 

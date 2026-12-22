@@ -661,35 +661,43 @@ export async function exportMemberPdf(params: {
     });
   }
 
-  const visibleSplits = splits.filter(
-    (s) => !s.isDeleted && (expenseById[s.expenseId] || s.sharePaise > 0)
-  );
+  const activeExpenses = Object.values(expenseById)
+    .filter((e) => !e.isDeleted)
+    .sort((a, b) => a.expenseDate - b.expenseDate);
 
-  if (visibleSplits.length > 0) {
-    y = addSectionTitle(doc, `Expense Share Breakdown (${visibleSplits.length})`, lastY(doc) + 9, PALETTE.indigo);
+  const memberShareByExpenseId = new Map<string, number>();
+  for (const s of splits) {
+    if (s.isDeleted) continue;
+    memberShareByExpenseId.set(
+      s.expenseId,
+      (memberShareByExpenseId.get(s.expenseId) ?? 0) + s.sharePaise
+    );
+  }
+
+  if (activeExpenses.length > 0) {
+    y = addSectionTitle(doc, `Expense Share Breakdown (${activeExpenses.length})`, lastY(doc) + 9, PALETTE.indigo);
     if (hasSplitNames && memberNameById) {
       autoTable(doc, {
         ...baseTableStyles(PALETTE.indigo, [2, 4]),
         startY: y,
         head: [['Date', 'Expense', 'Total Bill', 'Split With', 'Your Share']],
-        body: visibleSplits.map((s) => {
-          const exp = expenseById[s.expenseId];
-          const includedSplits = getIncludedSplits(splitsByExpenseId.get(s.expenseId) ?? []);
+        body: activeExpenses.map((exp) => {
+          const includedSplits = getIncludedSplits(splitsByExpenseId.get(exp.id) ?? []);
           const splitNames =
             includedSplits.length > 0
               ? includedSplits.map((x) => memberNameById[x.memberId] ?? 'Member').join(', ')
               : '-';
-          const totalBillText = exp
-            ? includedSplits.length > 0
+          const totalBillText =
+            includedSplits.length > 0
               ? `${fmtPdfMoney(exp.amountPaise, cur)} / ${includedSplits.length}`
-              : fmtPdfMoney(exp.amountPaise, cur)
-            : '-';
+              : fmtPdfMoney(exp.amountPaise, cur);
+          const myShare = memberShareByExpenseId.get(exp.id) ?? 0;
           return [
-            exp ? fmtDate(exp.expenseDate) : '-',
-            exp?.title ?? 'Expense',
+            fmtDate(exp.expenseDate),
+            exp.title,
             totalBillText,
             splitNames,
-            fmtPdfMoney(s.sharePaise, cur),
+            fmtPdfMoney(myShare, cur),
           ];
         }),
         columnStyles: {
@@ -703,19 +711,18 @@ export async function exportMemberPdf(params: {
         ...baseTableStyles(PALETTE.indigo, [2, 3]),
         startY: y,
         head: [['Date', 'Expense', 'Total Bill', 'Your Share']],
-        body: visibleSplits.map((s) => {
-          const exp = expenseById[s.expenseId];
-          const includedSplits = getIncludedSplits(splitsByExpenseId.get(s.expenseId) ?? []);
-          const totalBillText = exp
-            ? includedSplits.length > 0
+        body: activeExpenses.map((exp) => {
+          const includedSplits = getIncludedSplits(splitsByExpenseId.get(exp.id) ?? []);
+          const totalBillText =
+            includedSplits.length > 0
               ? `${fmtPdfMoney(exp.amountPaise, cur)} / ${includedSplits.length}`
-              : fmtPdfMoney(exp.amountPaise, cur)
-            : '-';
+              : fmtPdfMoney(exp.amountPaise, cur);
+          const myShare = memberShareByExpenseId.get(exp.id) ?? 0;
           return [
-            exp ? fmtDate(exp.expenseDate) : '-',
-            exp?.title ?? 'Expense',
+            fmtDate(exp.expenseDate),
+            exp.title,
             totalBillText,
-            fmtPdfMoney(s.sharePaise, cur),
+            fmtPdfMoney(myShare, cur),
           ];
         }),
         columnStyles: {

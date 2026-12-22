@@ -21,9 +21,19 @@ export const MemberDashboardView: React.FC<{
     (e) => e.paymentSource === 'personal_member' && e.paidByMemberId === member.memberId
   );
   const expenseById = Object.fromEntries(expenses.map((e) => [e.id, e]));
+  const activeExpenses = expenses
+    .filter((e) => !e.isDeleted)
+    .sort((a, b) => a.expenseDate - b.expenseDate);
   const memberSplits = splits.filter(
-    (s) => s.memberId === member.memberId && !s.isDeleted && (expenseById[s.expenseId] || s.sharePaise > 0)
+    (s) => s.memberId === member.memberId && !s.isDeleted && Boolean(expenseById[s.expenseId])
   );
+  const memberShareByExpenseId = new Map<string, number>();
+  for (const s of memberSplits) {
+    memberShareByExpenseId.set(
+      s.expenseId,
+      (memberShareByExpenseId.get(s.expenseId) ?? 0) + s.sharePaise
+    );
+  }
 
   return (
     <div className="app-shell">
@@ -138,31 +148,31 @@ export const MemberDashboardView: React.FC<{
         )}
 
         <h3 style={{ margin: '14px 0 8px' }}>B. Expense Share Report</h3>
-        {memberSplits.length === 0 ? (
+        {activeExpenses.length === 0 ? (
           <div className="card text-muted">No expense shares allocated yet.</div>
         ) : (
-          memberSplits.map((s) => {
-            const exp = expenseById[s.expenseId];
+          activeExpenses.map((exp) => {
             const expSplits = splits.filter(
-              (x) => x.expenseId === s.expenseId && !x.isDeleted && x.sharePaise > 0
+              (x) => x.expenseId === exp.id && !x.isDeleted && x.sharePaise > 0
             );
-            const isExpanded = expandedSplitExpenseId === s.expenseId;
+            const myShare = memberShareByExpenseId.get(exp.id) ?? 0;
+            const isExpanded = expandedSplitExpenseId === exp.id;
             return (
-              <div key={s.id} className="card">
+              <div key={exp.id} className="card">
                 <div className="row-between">
                   <div>
-                    <strong>{exp?.title ?? 'Expense'}</strong>
+                    <strong>{exp.title}</strong>
                     <div
                       className="text-muted"
                       style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
                     >
+                      <span>{new Date(exp.expenseDate).toLocaleDateString()}</span>
+                      <span>•</span>
                       <span>
                         Total Bill:{' '}
-                        {exp
-                          ? expSplits.length > 0
-                            ? `${formatCurrency(exp.amountPaise, cur)} / ${expSplits.length}`
-                            : formatCurrency(exp.amountPaise, cur)
-                          : '-'}
+                        {expSplits.length > 0
+                          ? `${formatCurrency(exp.amountPaise, cur)} / ${expSplits.length}`
+                          : formatCurrency(exp.amountPaise, cur)}
                       </span>
                       {expSplits.length > 0 && (
                         <button
@@ -171,7 +181,7 @@ export const MemberDashboardView: React.FC<{
                           style={{ padding: '2px 6px', fontSize: 11 }}
                           title="Show included members"
                           onClick={() =>
-                            setExpandedSplitExpenseId(isExpanded ? null : s.expenseId)
+                            setExpandedSplitExpenseId(isExpanded ? null : exp.id)
                           }
                         >
                           <Info size={12} /> {expSplits.length}
@@ -179,7 +189,7 @@ export const MemberDashboardView: React.FC<{
                       )}
                     </div>
                   </div>
-                  <strong>{formatCurrency(s.sharePaise, cur)}</strong>
+                  <strong>{formatCurrency(myShare, cur)}</strong>
                 </div>
                 {isExpanded && expSplits.length > 0 && (
                   <div

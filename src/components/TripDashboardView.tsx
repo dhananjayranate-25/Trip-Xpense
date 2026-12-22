@@ -253,6 +253,12 @@ export const TripDashboardView: React.FC<{
     null | 'add_member' | 'add_contrib' | 'transfer' | 'add_expense' | 'settle' | 'receipt'
   >(null);
   const [modalError, setModalError] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
   const [activeReceipt, setActiveReceipt] = useState<ReceiptRecord | null>(null);
 
   // Add / Edit Member state
@@ -1135,11 +1141,19 @@ export const TripDashboardView: React.FC<{
                           {canEdit && (
                             <button
                               className="btn btn-sm btn-danger"
-                              onClick={async () => {
-                                await TripRepository.softDeleteExpense(trip.id, e.id, userId);
-                                setDeletedExpenseUndo(e);
-                                await loadBundle();
-                              }}
+                              title="Delete Expense"
+                              onClick={() =>
+                                setConfirmAction({
+                                  title: 'Delete Expense?',
+                                  message: `Are you sure you want to delete "${e.title}" (${formatCurrency(e.amountPaise, cur)})?`,
+                                  confirmLabel: 'Delete',
+                                  onConfirm: async () => {
+                                    await TripRepository.softDeleteExpense(trip.id, e.id, userId);
+                                    setDeletedExpenseUndo(e);
+                                    await loadBundle();
+                                  },
+                                })
+                              }
                             >
                               <Trash2 size={13} />
                             </button>
@@ -1260,10 +1274,17 @@ export const TripDashboardView: React.FC<{
                     <button
                       className="btn btn-sm btn-danger"
                       title="Remove Member (Preserves History)"
-                      onClick={async () => {
-                        await TripRepository.removeMember(trip.id, m.memberId, userId);
-                        await loadBundle();
-                      }}
+                      onClick={() =>
+                        setConfirmAction({
+                          title: 'Remove Member?',
+                          message: `Are you sure you want to remove "${m.fullName}" from this trip? Their past expense history will be kept.`,
+                          confirmLabel: 'Remove',
+                          onConfirm: async () => {
+                            await TripRepository.removeMember(trip.id, m.memberId, userId);
+                            await loadBundle();
+                          },
+                        })
+                      }
                     >
                       <UserMinus size={14} />
                     </button>
@@ -1327,10 +1348,17 @@ export const TripDashboardView: React.FC<{
                         <button
                           className="btn btn-sm btn-danger"
                           title="Delete Contribution"
-                          onClick={async () => {
-                            await TripRepository.softDeleteContribution(trip.id, c.id, userId);
-                            await loadBundle();
-                          }}
+                          onClick={() =>
+                            setConfirmAction({
+                              title: 'Delete Contribution?',
+                              message: `Are you sure you want to delete this contribution of ${formatCurrency(c.amountPaise, cur)} by ${memberNameById[c.memberId] ?? 'Member'}?`,
+                              confirmLabel: 'Delete',
+                              onConfirm: async () => {
+                                await TripRepository.softDeleteContribution(trip.id, c.id, userId);
+                                await loadBundle();
+                              },
+                            })
+                          }
                         >
                           <Trash2 size={13} />
                         </button>
@@ -3128,6 +3156,37 @@ export const TripDashboardView: React.FC<{
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {confirmAction && (
+        <div className="modal-backdrop" onClick={() => setConfirmAction(null)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0 }}>{confirmAction.title}</h3>
+            <p className="text-muted" style={{ fontSize: 14, marginBottom: 16 }}>
+              {confirmAction.message}
+            </p>
+            <div className="row-between">
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => setConfirmAction(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={async () => {
+                  const action = confirmAction.onConfirm;
+                  setConfirmAction(null);
+                  await action();
+                }}
+              >
+                {confirmAction.confirmLabel}
+              </button>
+            </div>
           </div>
         </div>
       )}

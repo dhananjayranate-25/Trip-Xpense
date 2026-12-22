@@ -75,6 +75,12 @@ export const TripsHomeView: React.FC<{
   const [isSavingTrip, setIsSavingTrip] = useState(false);
   const [editingTrip, setEditingTrip] = useState<Trip | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
   const [showAdminModal, setShowAdminModal] = useState(false);
   const ignoringPopModalRef = React.useRef(false);
   const [adminId, setAdminId] = useState('');
@@ -534,11 +540,18 @@ export const TripsHomeView: React.FC<{
                     </button>
                     <button
                       className="btn btn-sm btn-danger"
-                      onClick={async () => {
-                        await TripRepository.softDeleteTrip(t.id, user.id);
-                        setDeletedTripUndo(t);
-                        await loadData();
-                      }}
+                      onClick={() =>
+                        setConfirmAction({
+                          title: 'Delete Trip?',
+                          message: `Are you sure you want to delete "${t.name}"?`,
+                          confirmLabel: 'Delete',
+                          onConfirm: async () => {
+                            await TripRepository.softDeleteTrip(t.id, user.id);
+                            setDeletedTripUndo(t);
+                            await loadData();
+                          },
+                        })
+                      }
                     >
                       <Trash2 size={13} /> Delete
                     </button>
@@ -640,6 +653,37 @@ export const TripsHomeView: React.FC<{
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {confirmAction && (
+        <div className="modal-backdrop" onClick={() => setConfirmAction(null)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0 }}>{confirmAction.title}</h3>
+            <p className="text-muted" style={{ fontSize: 14, marginBottom: 16 }}>
+              {confirmAction.message}
+            </p>
+            <div className="row-between">
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => setConfirmAction(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={async () => {
+                  const action = confirmAction.onConfirm;
+                  setConfirmAction(null);
+                  await action();
+                }}
+              >
+                {confirmAction.confirmLabel}
+              </button>
+            </div>
           </div>
         </div>
       )}

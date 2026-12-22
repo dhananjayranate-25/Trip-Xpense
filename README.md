@@ -1,150 +1,297 @@
 <div align="center">
 
-<!-- Animated Wave Header -->
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0D1B3E,50:1E40AF,100:0D9488&height=210&section=header&text=Trip%20Xpense&fontSize=52&fontColor=ffffff&animation=fadeIn&fontAlignY=38&desc=Plan%20Together.%20Spend%20Smarter.%20Settle%20Easier.&descAlignY=60&descSize=18" width="100%" alt="Trip Xpense Banner" />
+<!-- Animated Waving Header -->
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0B1636,45:1E40AF,100:0D9488&height=230&section=header&text=Trip%20Xpense&fontSize=58&fontColor=ffffff&animation=twinkling&fontAlignY=36&desc=Plan%20Together.%20Spend%20Smarter.%20Settle%20Easier.&descAlignY=59&descSize=19" width="100%" alt="Trip Xpense Animated Banner" />
 
-<!-- Animated Typing Tagline -->
+<!-- Animated Typing Headline -->
 <a href="https://github.com/dhananjayranate-25/Trip-Xpense">
-  <img src="https://readme-typing-svg.demolab.com?font=Plus+Jakarta+Sans&weight=700&size=20&duration=2800&pause=1000&color=14B8A6&center=true&vCenter=true&width=680&lines=Offline-First+Travel+Expense+%26+Group+Fund+PWA;Integer-Paise+Precision+%E2%80%A2+Zero+Rounding+Errors;Cash+%26+Online+Ledger+%E2%80%A2+Marathi-Ready+PDF+Reports;Animated+Responsive+UI+%E2%80%A2+Created+by+Dhananjay+Ranate" alt="Typing SVG" />
+  <img src="https://readme-typing-svg.demolab.com?font=Plus+Jakarta+Sans&weight=800&size=21&duration=2600&pause=900&color=14B8A6&center=true&vCenter=true&width=760&lines=%E2%9C%A8+Offline-First+Travel+Expense+%26+Group+Fund+PWA;%F0%9F%92%B0+Integer-Paise+Precision+%E2%80%A2+Zero+Rounding+Errors;%F0%9F%A4%9D+Smart+Settlements+%2B+Common+Fund+Adjustment;%F0%9F%93%84+Marathi+%2F+Devanagari-Ready+PDF+Statements;%F0%9F%9A%80+Animated+Aurora+UI+%E2%80%A2+Created+by+Dhananjay+Ranate" alt="Animated Typing Tagline" />
 </a>
+
+<br /><br />
+
+<!-- Animated / Crisp Badges -->
+![React](https://img.shields.io/badge/React-18.3-0B1636?style=for-the-badge&logo=react&logoColor=61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.7-1E40AF?style=for-the-badge&logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-6.4-0D9488?style=for-the-badge&logo=vite&logoColor=white)
+![PWA](https://img.shields.io/badge/PWA-Offline_Ready-14B8A6?style=for-the-badge&logo=pwa&logoColor=white)
+![IndexedDB](https://img.shields.io/badge/Database-IndexedDB-10B981?style=for-the-badge&logo=databricks&logoColor=white)
+![Creator](https://img.shields.io/badge/Creator-Dhananjay_Ranate-0B1636?style=for-the-badge&logo=github&logoColor=14B8A6)
 
 <br />
 
-<!-- Badges -->
-![React](https://img.shields.io/badge/React-18.3-0D1B3E?style=for-the-badge&logo=react&logoColor=61DAFB)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.7-1E40AF?style=for-the-badge&logo=typescript&logoColor=white)
-![Vite PWA](https://img.shields.io/badge/Vite_PWA-Workbox-0D9488?style=for-the-badge&logo=vite&logoColor=white)
-![IndexedDB](https://img.shields.io/badge/Offline-IndexedDB-16A34A?style=for-the-badge&logo=databricks&logoColor=white)
-![Author](https://img.shields.io/badge/Created_By-Dhananjay_Ranate-0D9488?style=for-the-badge)
+<!-- Quick Navigation Links -->
+<p>
+  <a href="#-overview">Overview</a> •
+  <a href="#-how-trip-xpense-works">Workflow</a> •
+  <a href="#-key-features">Features</a> •
+  <a href="#-screen-by-screen-guide">Screens</a> •
+  <a href="#-real-world-settlement-example">Example</a> •
+  <a href="#-project-architecture">Architecture</a> •
+  <a href="#-quick-start">Setup</a> •
+  <a href="#-faq--troubleshooting">FAQ</a>
+</p>
+
+<!-- Animated Divider -->
+<img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
 
 </div>
 
----
-
 ## ✨ Overview
 
-**Trip Xpense** is a modern, **offline-first Progressive Web Application (PWA)** created by **Dhananjay Ranate** using **React, TypeScript, Vite, and IndexedDB**. It is built for friends, families, and travel groups to pool shared money, track every Cash & Online expense, split bills fairly, calculate trip fuel averages, settle balances cleanly, and export professional PDF statements (with full **Marathi / Devanagari** support).
+<img src="https://readme-typing-svg.demolab.com?font=Plus+Jakarta+Sans&weight=700&size=15&duration=3200&pause=1400&color=0D9488&vCenter=true&width=720&lines=Your+all-in-one+group+travel+finance+companion+%E2%80%94+works+100%25+offline!;Track+every+rupee+in+Cash+%26+Online+without+spreadsheets+or+confusion." alt="Overview animated subtitle" />
 
-> **Why Trip Xpense?**
-> Unlike simple bill splitters, Trip Xpense manages **Common Group Cash**, **Common Group Online Balances**, **Individual Member Contributions**, **Personal Out-of-Pocket Payments**, **Remaining Group Fund Adjustments**, and **Minimum-Cash-Flow Settlements** using exact **integer-paise** arithmetic (`100 paise = ₹1`) with zero floating-point drift.
+**Trip Xpense** is a production-grade, **offline-first Progressive Web Application (PWA)** designed and developed by **Dhananjay Ranate**. It helps friends, families, and travel groups **pool shared funds**, **track every Cash & Online expense**, **split bills fairly**, **calculate fuel averages**, **settle dues cleanly**, and **export sharp PDF reports** (with full **Marathi / Devanagari** rendering).
 
----
+### 🎯 Problem → Solution
+
+| Common Trip Problem | How Trip Xpense Solves It |
+| :--- | :--- |
+| Confusing Cash vs Online balances | Separate ledgers for **Common Group Cash** & **Online**, plus **Cash ↔ Online** transfers and auto-reconciliation |
+| Rounding mismatches (₹0.33 / ₹1 lost) | **Integer-paise arithmetic** (`100 paise = ₹1`) with deterministic remainder distribution |
+| No internet in hills, trains, or highways | **13 IndexedDB object stores** + Workbox Service Worker — works **100% offline** |
+| ₹0 share members cluttering expense splits | Automatic **non-zero filtering** — only members with share > ₹0 are saved, counted, and displayed |
+| Confusion about leftover Common Fund | **Optimized Settlements** automatically show **`Common Fund → Member`** payouts |
+| Garbled Marathi names in exported PDFs | High-DPI **Unicode canvas renderer (305 DPI)** inside `jsPDF` keeps Devanagari crystal clear |
+
+<div align="center">
+  <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+</div>
+
+## 🔄 How Trip Xpense Works
+
+```mermaid
+flowchart LR
+    A["1. Create Trip<br/>(Admin Unlock)"] --> B["2. Add Members<br/>& Pool Fund<br/>(Cash / Online)"]
+    B --> C["3. Record Expenses<br/>(Date-Grouped &<br/>Non-Zero Splits)"]
+    C --> D["4. Plan Budget<br/>& Fuel Avg<br/>(Open to All)"]
+    D --> E["5. Smart Settlements<br/>(Member → Member +<br/>Common Fund → Member)"]
+    E --> F["6. Export PDF /<br/>Share on WhatsApp<br/>(Marathi Ready)"]
+    F --> G["7. Archive Trip<br/>(Admin Settings)"]
+```
+
+<div align="center">
+  <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+</div>
 
 ## 🚀 Key Features
 
-| Module | What It Does |
+<img src="https://readme-typing-svg.demolab.com?font=Plus+Jakarta+Sans&weight=700&size=15&duration=2600&pause=1100&color=1E40AF&vCenter=true&width=720&lines=Built+with+modern+animations%2C+exact+math%2C+and+offline+reliability.;Every+feature+crafted+for+mobile+%26+desktop+screens." alt="Features animated line" />
+
+<table>
+  <tr>
+    <td width="50%">
+      <h4>🎨 Animated Aurora UI</h4>
+      <ul>
+        <li>Live drifting <b>Aurora gradient orbs</b> & flowing header/hero gradients</li>
+        <li><b>Plus Jakarta Sans</b> typography with crisp <code>tabular-nums</code></li>
+        <li>Smooth page transitions, gloss hover sweeps, pulsing status dots & floating FAB</li>
+        <li>Full <b>Light & Dark</b> themes with safe-area mobile layout</li>
+      </ul>
+    </td>
+    <td width="50%">
+      <h4>📱 Offline-First PWA</h4>
+      <ul>
+        <li>Installable on Android Chrome via Workbox Service Worker</li>
+        <li><b>13 IndexedDB object stores</b> (<code>trip_xpense_db</code>)</li>
+        <li>Zero internet needed during travel</li>
+        <li>Full <b>JSON Backup Export & Import</b></li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <h4>📅 Date-Grouped Expenses</h4>
+      <ul>
+        <li>Grouped automatically by <b><code>DD/MM/YYYY</code></b> (newest first)</li>
+        <li>Each date header displays that day's <b>Total</b> spend</li>
+        <li>Supports <b>Equal, Selected, Custom, Percentage & Weight</b> splits</li>
+        <li><b>₹0 share members</b> are excluded from DB, split count & names list</li>
+      </ul>
+    </td>
+    <td width="50%">
+      <h4>🤝 Smart Settlements + Fund Adjustment</h4>
+      <ul>
+        <li>Minimum-cash-flow <b><code>Member → Member</code></b> suggestions</li>
+        <li>Leftover <b><code>Common Fund → Member</code></b> payouts shown automatically</li>
+        <li>One-tap <b>Share on WhatsApp</b> includes full settlement breakdown</li>
+        <li>Supports full & partial settlement recording</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <h4>🧮 Open Budget Planner & Fuel Calculator</h4>
+      <ul>
+        <li>Fully open to <b>both Admin & Members</b> (even View-Only mode)</li>
+        <li>Tentative trip cost estimator, per-head impact, stay & food calculator</li>
+        <li>Built-in <b>Mileage / Average Calculator</b> (<code>km/L</code>, <code>₹/L</code>, Distance → Fuel & Cost)</li>
+        <li>One-tap <b><code>+ Add Petrol to Plan</code></b></li>
+      </ul>
+    </td>
+    <td width="50%">
+      <h4>🔒 Admin Controls & Marathi PDFs</h4>
+      <ul>
+        <li>Admin Login with <b>Show / Hide Password</b> (<code>Eye</code> / <code>EyeOff</code>) toggle</li>
+        <li>Admin-only <b>Archived Trips</b> manager inside <b>Settings</b></li>
+        <li>Read-Only shareable link for members</li>
+        <li><b>305 DPI Devanagari PDF</b> export with <b>Created by Dhananjay Ranate</b> footer</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+<div align="center">
+  <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+</div>
+
+## 📱 Screen-by-Screen Guide
+
+| Screen | What You Can Do |
 | :--- | :--- |
-| **🎨 Animated Responsive UI** | Modern `Plus Jakarta Sans` typography, live drifting **Aurora gradient background**, flowing header/hero gradients, pulsing status dots, smooth page transitions, gloss hover sweeps, floating FAB, and **Light / Dark** themes |
-| **📱 Installable Offline PWA** | Workbox Service Worker (`sw.js`), Web App Manifest (`standalone`), Android Chrome **Install App** prompt, and safe-area mobile layout |
-| **💾 Offline-First Storage** | 13 normalized **IndexedDB** object stores (`trip_xpense_db`) — works 100% offline with full JSON Backup Export & Import |
-| **🏠 Clean Home Dashboard** | Segmented navigation (`Trips`, `Planner`, `Notes`), combined **Total Fund / Total Spent / Balance** overview strip, and status-accented Trip Cards with animated **Fund Usage Progress Bars** |
-| **📅 Date-Grouped Expenses** | Expenses are automatically grouped under **`DD/MM/YYYY`** date headers (newest first) with each day's **Total** spend shown right on the header |
-| **✂️ Smart Non-Zero Splitting** | Supports **Equal Split**, **Selected Members**, **Custom Split**, **Percentage**, and **Unequal Weight**. Members with **₹0** share are automatically excluded from saved splits, split counts (`₹102 / 3`), and the `Included` member list |
-| **💳 Cash & Online Ledger** | Tracks **Common Group Cash** and **Common Group Online** separately, supports **Cash ↔ Online** transfers, and checks reconciliation (`Ledger Reconciled` vs `Discrepancy`) |
-| **🤝 Settlement Optimizer + Common Fund Adjustment** | Automatically computes minimum-cash-flow **`Member → Member`** transfers AND displays leftover **`Common Fund → Member`** payouts inside **Optimized Settlement Suggestions** and **WhatsApp Share** |
-| **🧮 Open Budget Planner & Fuel Calculator** | Fully accessible to **both Admin & Members** (even in View-Only mode). Includes tentative expense planning, per-person cost estimator, stay/food calculator, and a built-in **Mileage / Average Calculator** (`km/L`, `₹/L`, `Distance` → Fuel & Cost + `+ Add Petrol to Plan`) |
-| **📝 Shared Trip & Home Notepad** | Keep checklists, packing reminders, or quick trip notes with completion tracking |
-| **🔒 Admin Controls & Archived Trips** | **Admin Login / Logout** with **Show / Hide Password** (`Eye` / `EyeOff`) toggle, ability to update Admin ID & Password, and **Admin-only Archived Trips** management inside **Settings** (archived trips stay hidden from the Home page until Admin unarchives them) |
-| **👤 Member Dashboards** | Dedicated statement view for each member with **Personal Payment Report (A)**, **Expense Share Report (B)**, contribution history, and exact `To Pay` / `Receive` balances |
-| **📄 Marathi-Ready PDF Reports** | Professional **Complete Trip PDF**, **Member PDF**, and **Budget Plan PDF** (Download & Share). Renders **Marathi / Devanagari** text clearly via a high-DPI Unicode canvas renderer, with `Created by Dhananjay Ranate` in every footer |
-| **☁️ Optional Cloud Sync** | Modular Firebase Auth, Firestore, and Storage integration with an idempotent `sync_queue` outbox (plus optional Supabase config) |
+| **🏠 Home Page (`TripsHomeView`)** | Segmented **`Trips / Planner / Notes`** navigation, combined **Total Fund / Total Spent / Balance** strip, status-accented Trip Cards with animated **Fund Usage Progress Bars**, and **Admin Settings** |
+| **📊 Overview Tab** | Hero remaining fund card, Cash vs Online split, reconciliation status (`Ledger Reconciled` / `Discrepancy`), and quick actions |
+| **💸 Expenses Tab** | Date-grouped (`DD/MM/YYYY`) expense cards with day totals, category filters, receipt viewer, non-zero split info (`i`), edit & delete |
+| **🏦 Funds Tab** | Trip members list with exact `Contributed`, `Share`, `To Pay` / `Receive`, plus Contributions & Cash ↔ Online transfers |
+| **🤝 Settlements Tab** | Net balance overview, **Optimized Settlement Suggestions** (including `Common Fund → Member`), multi-payer split adjuster, and WhatsApp share |
+| **📈 Analytics Tab** | Daily spend breakdown, Cash vs Online summary, and SVG category donut chart |
+| **🧮 Budget Planner Tab** | Tentative expenses, per-person forecast, stay/food calculator, and **Mileage / Average Calculator** (open to **all** members) |
+| **📝 Notepad Tab** | Shared checklist for packing, tickets, reminders, and quick trip notes |
+| **👤 Member Dashboard** | Individual statement with **Personal Payment Report (A)**, **Expense Share Report (B)**, and contribution history |
 
----
+<div align="center">
+  <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+</div>
 
-## 📖 How It Works (Step-by-Step)
+## 💰 Real-World Settlement Example
 
-1. **Create a Trip (Admin):**
-   - Unlock **Admin** using the Lock icon (`🔒`) in the top bar.
-   - Tap **`+ New Trip`** to add trip name, destination, dates, currency, and status.
-2. **Add Members & Pool Contributions:**
-   - Open the trip → go to the **`Funds`** tab.
-   - Add all trip members and record each member's **Cash** or **Online** contribution to the Common Fund.
-3. **Record Expenses:**
-   - Go to the **`Expenses`** tab → tap **`+ Add Expense`**.
-   - Choose paid source (**Common Fund** or **Personal Member**), method (**Cash** / **Online**), and split type (**Equal**, **Selected**, **Custom**, **Percentage**, **Weight**).
-   - Expenses automatically organize under **`DD/MM/YYYY`** date headers. Any member with **`₹0`** share is excluded from the split count and name list.
-4. **Plan Budget & Fuel Average (Admin & Members):**
-   - Open **`Budget Planner`** (available on both the Home page and inside each Trip).
-   - Anyone can add/edit planned items and calculate fuel cost using the **Mileage / Average Calculator** (`Mileage km/L`, `Petrol Price ₹/L`, `Total Distance km`).
-5. **Settle Up & Share:**
-   - Open the **`Settlements`** tab to see each member's net balance (`Receive` / `Pay`).
-   - Expand **`Optimized Settlement Suggestions`** to see exact **`Member → Member`** transfers and any leftover **`Common Fund → Member`** payouts so everyone and the Group Fund hit **`₹0`**.
-   - Tap **`Share on WhatsApp`** or export a **PDF Report** to share with your group.
-6. **Archive Completed Trips (Admin Only):**
-   - Tap **`Archive`** on a trip card to hide it from the Home page.
-   - To view, restore (**`Unarchive`**), or permanently delete archived trips, log in as **Admin** and open **`Settings` (⚙️) → `Archived Trips`**.
+Suppose a 4-member trip finishes with **`₹135.00`** left in the **Remaining Group Fund**:
 
----
+| Member | Contributed | Expense Share | Balance |
+| :--- | :---: | :---: | :---: |
+| **Dhanu** | ₹4,500 | ₹4,913.44 | 🔴 **To Pay ₹413.44** |
+| **Sarthak** | ₹4,000 | ₹4,449.75 | 🔴 **To Pay ₹449.75** |
+| **Aditya** | ₹6,100 | ₹5,607.40 | 🟢 **Receive ₹492.60** |
+| **Dhiraj** | ₹5,895 | ₹5,389.41 | 🟢 **Receive ₹505.59** |
+
+- **Total To Pay:** `₹413.44 + ₹449.75 = ₹863.19`
+- **+ Remaining Group Fund:** `₹135.00`
+- **= Total To Receive:** `₹998.19` (`₹492.60 + ₹505.59`)
+
+**Optimized Settlements generated automatically by Trip Xpense:**
+1. `Sarthak → Dhiraj`: **₹449.75**
+2. `Dhanu → Dhiraj`: **₹55.84** *(Dhiraj settled = ₹0)*
+3. `Dhanu → Aditya`: **₹357.60** *(Dhanu settled = ₹0)*
+4. `Common Fund → Aditya`: **₹135.00** *(Aditya & Group Fund settled = **₹0.00**!)*
+
+<div align="center">
+  <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+</div>
 
 ## 🏗️ Project Architecture
 
 ```text
 Trip-Xpense/
-├── index.html                        # App metadata, author credit, Plus Jakarta Sans font
+├── index.html                        # Meta tags, author credit, Plus Jakarta Sans font
 ├── public/icons/                     # 192x192, 512x512 PNG & SVG adaptive app icons
 ├── src/
-│   ├── App.tsx                       # Root shell, animated Aurora backdrop, theme & routing state
-│   ├── styles/app.css                # Complete design system, Aurora animations, dark/light themes
+│   ├── App.tsx                       # Root shell, animated Aurora backdrop, theme & routing
+│   ├── styles/app.css                # Full animated design system, glass UI, dark/light themes
 │   ├── components/
 │   │   ├── AuthView.tsx              # Sign-In / Sign-Up + Offline Local Mode
-│   │   ├── TripsHomeView.tsx         # Segmented Home (Trips, Planner, Notes), Admin & Archived Trips modal
-│   │   ├── TripDashboardView.tsx     # 7-tab trip workspace (Overview, Expenses, Funds, Settlements, Analytics, Budget Planner, Notepad)
+│   │   ├── TripsHomeView.tsx         # Home (Trips, Planner, Notes), Admin Login & Archived Trips
+│   │   ├── TripDashboardView.tsx     # 7-tab workspace (Overview → Notepad)
 │   │   ├── BudgetPlannerView.tsx     # Tentative planner + Mileage / Average Calculator
 │   │   ├── MemberDashboardView.tsx   # Individual member statement (Reports A & B)
-│   │   ├── NotepadPanel.tsx          # Home & Trip checklist / notes panel
+│   │   ├── NotepadPanel.tsx          # Checklist / notes component
 │   │   └── Charts.tsx                # Responsive SVG category donut chart
 │   ├── data/tripRepository.ts        # Transactional IndexedDB repository + audit logs + sync queue
 │   ├── db/indexedDb.ts               # 13 IndexedDB object stores & indexes
 │   ├── domain/
 │   │   ├── splitCalculator.ts        # Deterministic integer-paise split algorithms
-│   │   └── financialEngine.ts        # Reconciliation, member summaries & minimum-cash-flow settlements
+│   │   └── financialEngine.ts        # Ledger reconciliation & minimum-cash-flow optimizer
 │   ├── services/
-│   │   ├── pdfReports.ts             # jsPDF generator with high-DPI Marathi/Devanagari Unicode rendering
+│   │   ├── pdfReports.ts             # jsPDF generator with 305 DPI Marathi/Devanagari rendering
 │   │   ├── firebaseSync.ts           # Optional Firebase Auth/Firestore/Storage sync
 │   │   └── supabaseSync.ts           # Optional Supabase sync helper
-│   ├── utils/                        # Currency formatting (paise) & navigation history helpers
-│   └── __tests__/                    # Vitest financial, IndexedDB & helper test suite
+│   ├── utils/                        # Currency (paise) & navigation history helpers
+│   └── __tests__/                    # Vitest financial & IndexedDB persistence test suite
 ├── firebase/                         # Firestore & Storage security rules
 ├── supabase/                         # Supabase SQL schema
 ├── render.yaml                       # One-click Render Static Site Blueprint
 └── vite.config.ts                    # Vite + Workbox PWA configuration
 ```
 
----
+<div align="center">
+  <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+</div>
 
-## 🛠️ Local Development & Testing
+## ⚡ Quick Start
 
 ```bash
-# 1. Install dependencies
+# 1. Clone the repository
+git clone https://github.com/dhananjayranate-25/Trip-Xpense.git
+cd Trip-Xpense
+
+# 2. Install dependencies
 npm install
 
-# 2. Run unit & IndexedDB persistence tests
+# 3. Run unit & IndexedDB persistence tests
 npm test
 
-# 3. Start local dev server (use --host for mobile preview on same Wi-Fi)
+# 4. Start local dev server (--host enables mobile testing on same Wi-Fi)
 npm run dev -- --host
 
-# 4. Build production PWA bundle
+# 5. Build & preview production PWA bundle
 npm run build
 npm run preview
 ```
 
----
+<div align="center">
+  <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+</div>
 
-## ❓ Troubleshooting & FAQ
+## 🔐 Admin, Privacy & Backup
 
-- **Changes are not showing after update?**  
-  This app uses a **PWA Service Worker** that caches assets for offline use. Press **`Ctrl + Shift + R`** (hard refresh) or clear site cache in your browser to load the latest version.
-- **What does the `Discrepancy` badge mean?**  
-  It appears when your manually entered **`Cash + Online`** balance does not match **`Total Group Contributions − Common Fund Expenses`**. Update the manual Cash/Online amounts or record any missing transaction to restore **`Ledger Reconciled`**.
-- **How is a leftover `Remaining Group Fund` (e.g., ₹135) settled?**  
-  The **`Settlements`** tab automatically computes leftover **`Common Fund → Member`** payouts inside **`Optimized Settlement Suggestions`** (and includes them in **Share on WhatsApp**) so every member and the Group Fund balance to **`₹0`**.
-- **Why is Marathi text in exported PDFs sharp to view but not text-selectable?**  
-  `jsPDF`'s built-in fonts do not support Devanagari OpenType shaping (ligatures/matras). Trip Xpense renders Marathi cells at **305 DPI** using the browser's native shaping engine so names appear accurately without garbling. English/ASCII text remains selectable vector text.
+<details>
+<summary><b>Click to expand Admin & Backup Guide</b></summary>
 
----
+<br />
+
+- **Admin Lock:** Tap the **Lock icon (`🔒`)** in the top bar and enter your Admin ID & Password (use the **Eye icon** to show/hide password).
+- **Change Credentials:** Logged-in Admins can update Admin ID & Password anytime from **`Settings` (⚙️)**.
+- **Archived Trips Management:** Clicking **`Archive`** on a trip card hides it from the Home page completely. Only logged-in **Admins** can view, **`Unarchive`** (restore to Home), or permanently delete archived trips from **`Settings` → `Archived Trips`**.
+- **Read-Only Member View:** Share a trip link with `?mode=view` so members can inspect balances, view reports, and use **Budget Planner / Mileage Calculator** without accidentally modifying actual expenses.
+- **Full JSON Backup:** Export or restore all trips, members, contributions, expenses, splits, and notes anytime via **`Settings` → `Export / Import JSON Backup`**.
+
+</details>
+
+## ❓ FAQ & Troubleshooting
+
+<details>
+<summary><b>Click to expand common questions & fixes</b></summary>
+
+<br />
+
+1. **Updated design or changes are not visible?**  
+   Because Trip Xpense is an offline-first PWA, Workbox caches older assets. Do a hard refresh (**`Ctrl + Shift + R`**) or clear site cache in your browser.
+2. **What does the `Discrepancy` badge mean?**  
+   When manual **`Cash + Online`** balance does not equal **`Total Contributions − Common Fund Expenses`**, the app warns you with **`Discrepancy`**. Correct the manual Cash/Online values or add any missing entry to show **`Ledger Reconciled`**.
+3. **Why is Marathi text sharp in exported PDFs but not text-selectable?**  
+   `jsPDF`'s built-in fonts lack Devanagari OpenType shaping (ligatures/matras). Trip Xpense renders Marathi cells at **305 DPI** using the browser's native shaping engine so every word looks accurate without garbling. English/ASCII text remains selectable vector text.
+4. **How do I calculate petrol/fuel cost without maps?**  
+   Open **`Budget Planner`** (Home or inside any trip) → scroll to **`Mileage / Average Calculator`** → enter `Mileage (km/L)`, `Petrol Price (₹/L)`, and `Total Distance (km)`.
+
+</details>
+
+<br />
 
 <div align="center">
-  <img src="https://capsule-render.vercel.app/api?type=waving&color=0:0D9488,50:1E40AF,100:0D1B3E&height=100&section=footer" width="100%" />
-  <sub>Designed &amp; Created by <b>Dhananjay Ranate</b> • <b>Trip Xpense</b></sub>
+
+<!-- Animated Typing Appreciation Line -->
+<img src="https://readme-typing-svg.demolab.com?font=Plus+Jakarta+Sans&weight=700&size=15&duration=3000&pause=1200&color=14B8A6&center=true&vCenter=true&width=520&lines=%E2%AD%90+Star+this+repo+if+you+like+Trip+Xpense!;Made+with+%E2%9D%A4%EF%B8%8F+by+Dhananjay+Ranate" alt="Footer typing animation" />
+
+<!-- Animated Waving Footer -->
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0D9488,50:1E40AF,100:0B1636&height=115&section=footer&animation=twinkling&text=Created%20by%20Dhananjay%20Ranate&fontSize=16&fontColor=ffffff&fontAlignY=72" width="100%" alt="Animated Footer" />
+
 </div>

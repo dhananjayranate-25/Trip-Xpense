@@ -27,9 +27,12 @@
   <a href="#-key-features">Features</a> •
   <a href="#-screen-by-screen-guide">Screens</a> •
   <a href="#-real-world-settlement-example">Example</a> •
+  <a href="#-tech-stack--how-it-works">Tech Stack</a> •
   <a href="#-project-architecture">Architecture</a> •
   <a href="#-quick-start">Setup</a> •
-  <a href="#-faq--troubleshooting">FAQ</a>
+  <a href="#-optional-cloud-sync-env">Cloud Sync</a> •
+  <a href="#-faq--troubleshooting">FAQ</a> •
+  <a href="#-contributing-license--contact">Contact</a>
 </p>
 
 <!-- Animated Divider -->
@@ -188,6 +191,36 @@ Suppose a 4-member trip finishes with **`₹135.00`** left in the **Remaining Gr
   <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
 </div>
 
+## 🧰 Tech Stack & How It Works
+
+<img src="https://readme-typing-svg.demolab.com?font=Plus+Jakarta+Sans&weight=700&size=15&duration=2600&pause=1100&color=0D9488&vCenter=true&width=720&lines=Every+library+chosen+for+speed%2C+exact+math%2C+and+offline+reliability." alt="Tech stack animated line" />
+
+| Technology | Version | Purpose & How It Works |
+| :--- | :---: | :--- |
+| **React** | `18.3` | Builds the modular UI across Home, Trip Dashboard, Member Statements, Budget Planner, and Notepad |
+| **TypeScript** | `5.7` | Enforces strict typing for trips, members, expenses, integer-paise splits, and sync payloads |
+| **Vite** | `6.0` | Ultra-fast local dev server and optimized production bundling |
+| **vite-plugin-pwa (Workbox)** | `0.21` | Generates Service Worker (`sw.js`) and Web App Manifest so the app installs on mobile and loads offline |
+| **IndexedDB (`idb`)** | `8.0` | Stores all 13 object stores locally in the browser (`trip_xpense_db`) so every action works offline |
+| **jsPDF + jspdf-autotable** | `2.5` / `3.8` | Generates Complete Trip, Member, and Budget Plan PDFs with a **305 DPI HTML5 Canvas Unicode renderer** for crisp **Marathi / Devanagari** text |
+| **lucide-react** | `0.469` | Lightweight vector icons across navigation, cards, modals, and actions |
+| **uuid** | `11.0` | Generates collision-free offline IDs for trips, expenses, contributions, and sync queue entries |
+| **Firebase** *(optional)* | `11.1` | Optional Auth, Firestore, and Storage cloud sync via the idempotent `sync_queue` outbox |
+| **Supabase** *(optional)* | `2.120` | Optional Postgres/cloud sync backend (`supabase/schema.sql`) |
+| **Vitest + fake-indexeddb** | `2.1` / `6.0` | Automated unit and IndexedDB persistence tests covering splits, balances, and reconciliation |
+
+### ⚙️ How Data Flows Inside the App
+
+1. **User Action (UI):** You add a contribution, expense, split, or note in a React view.
+2. **Exact Math (`domain/`):** Amounts are parsed to **integer paise** (`₹100.50 → 10050`). `splitCalculator.ts` distributes remainders deterministically and filters out **₹0** shares.
+3. **Local Persistence (`data/` + `db/`):** `tripRepository.ts` writes changes atomically into **IndexedDB** along with an `audit_logs` entry and a `sync_queue` record.
+4. **Live Reconciliation (`financialEngine.ts`):** Recomputes **Group Fund Cash**, **Online**, **Remaining Fund**, **Member Net Balances**, and minimum-cash-flow **`Settlement Suggestions`** (including leftover **`Common Fund → Member`** payouts).
+5. **Exports & Optional Sync (`services/`):** PDF statements are generated entirely client-side with `jsPDF` (+ Devanagari canvas rendering). If Firebase/Supabase keys are configured and the device is online, pending `sync_queue` items sync automatically in the background.
+
+<div align="center">
+  <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+</div>
+
 ## 🏗️ Project Architecture
 
 ```text
@@ -251,6 +284,43 @@ npm run preview
   <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
 </div>
 
+## ☁️ Optional Cloud Sync (`.env`)
+
+<details>
+<summary><b>Click to expand Firebase &amp; Supabase setup guide (optional — Offline Local Mode works without this)</b></summary>
+
+<br />
+
+By default, **Trip Xpense runs immediately in Offline Local Mode** using **IndexedDB** — no `.env` file or API keys are required!
+
+If you want optional cloud backup/sync across devices, create a `.env` file in the project root with **either** Firebase or Supabase keys:
+
+```env
+# Optional: Firebase Cloud Sync
+VITE_FIREBASE_API_KEY=your_api_key
+VITE_FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=your_project_id
+VITE_FIREBASE_STORAGE_BUCKET=your_project.appspot.com
+VITE_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
+VITE_FIREBASE_APP_ID=your_app_id
+
+# Optional: Supabase Cloud Sync
+VITE_SUPABASE_URL=https://your-project.supabase.co
+VITE_SUPABASE_ANON_KEY=your_anon_key
+VITE_SUPABASE_PUBLISHABLE_KEY=your_publishable_key
+```
+
+- **Firebase security rules:** Included in `firebase/firestore.rules` and `firebase/storage.rules`.
+- **Supabase database schema:** Included in `supabase/schema.sql`.
+- **Render deployment blueprint:** Included in `render.yaml`.
+- **Never commit your `.env` file** — it is kept local and ignored by Git.
+
+</details>
+
+<div align="center">
+  <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+</div>
+
 ## 🔐 Admin, Privacy & Backup
 
 <details>
@@ -283,6 +353,22 @@ npm run preview
    Open **`Budget Planner`** (Home or inside any trip) → scroll to **`Mileage / Average Calculator`** → enter `Mileage (km/L)`, `Petrol Price (₹/L)`, and `Total Distance (km)`.
 
 </details>
+
+<div align="center">
+  <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+</div>
+
+## 🤝 Contributing, License & Contact
+
+- **Contributions:** Suggestions, bug reports, and pull requests are welcome!
+  1. Fork the repository
+  2. Create a feature branch (`git checkout -b feature/your-feature`)
+  3. Commit your changes (`git commit -m "Add your feature"`)
+  4. Push and open a Pull Request
+- **License:** This project is intended for personal and educational use. Feel free to add a `LICENSE` file (e.g., **MIT License**) in the root directory if distributing publicly.
+- **Creator & Maintainer:** **Dhananjay Ranate**  
+  - GitHub: [@dhananjayranate-25](https://github.com/dhananjayranate-25)  
+  - Repository: [Trip-Xpense](https://github.com/dhananjayranate-25/Trip-Xpense)
 
 <br />
 

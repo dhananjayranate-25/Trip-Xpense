@@ -227,6 +227,9 @@ export const MemberDashboardView: React.FC<{
             <strong className="text-success">{formatCurrency(c.amountPaise, cur)}</strong>
           </div>
         ))}
+        <footer className="app-footer">
+          Trip Xpense &bull; Created by <strong>Dhananjay Ranate</strong>
+        </footer>
       </main>
     </div>
   );

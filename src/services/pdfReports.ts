@@ -1,5 +1,5 @@
 import jsPDF from 'jspdf';
-import autoTable, { type CellHookData } from 'jspdf-autotable';
+import autoTable, { type CellHookData, type UserOptions } from 'jspdf-autotable';
 import type {
   MemberFinancialSummary,
   SettlementSuggestion,
@@ -35,6 +35,226 @@ const PALETTE = {
 };
 
 const PAGE_MARGIN = 14;
+
+const COMPLEX_UNICODE_RE = /[^\u0000-\u00FF\u2013\u2014\u2018\u2019\u201C\u201D\u2022]/;
+const UNICODE_FONT_STACK =
+  '"Nirmala UI", "Noto Sans Devanagari", "Kohinoor Devanagari", "Mangal", "Lohit Devanagari", "Segoe UI", system-ui, sans-serif';
+
+function hasComplexUnicode(text: string): boolean {
+  return COMPLEX_UNICODE_RE.test(text);
+}
+
+function rgbToCss(color: unknown): string {
+  if (Array.isArray(color) && color.length >= 3) {
+    return `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
+  }
+  if (typeof color === 'number') {
+    return `rgb(${color}, ${color}, ${color})`;
+  }
+  if (typeof color === 'string') {
+    return color;
+  }
+  return 'rgb(15, 23, 42)';
+}
+
+function renderUnicodeLinesToPng(params: {
+  lines: string[];
+  fontSizePt: number;
+  fontStyle: string;
+  colorCss: string;
+  maxWidthMm: number;
+  lineHeightMm: number;
+  align: 'left' | 'center' | 'right';
+}): { dataUrl: string; widthMm: number; heightMm: number } | null {
+  if (typeof document === 'undefined') return null;
+  const { lines, fontSizePt, fontStyle, colorCss, maxWidthMm, lineHeightMm, align } = params;
+  const cleanLines = lines.map((l) => l.trimEnd()).filter((l) => l.length > 0);
+  if (cleanLines.length === 0) return null;
+
+  // Convert mm -> high-DPI canvas px (1pt = 0.352778mm; scale = 12 px/mm ~= 305 DPI)
+  const pxPerMm = 12;
+  const fontSizePx = fontSizePt * 0.352778 * pxPerMm;
+  const lineHeightPx = Math.max(fontSizePx * 1.32, lineHeightMm * pxPerMm);
+  const weight = fontStyle.includes('bold') ? '700' : '400';
+  const style = fontStyle.includes('italic') ? 'italic' : 'normal';
+  const font = `${style} ${weight} ${fontSizePx}px ${UNICODE_FONT_STACK}`;
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.font = font;
+
+  const maxLineW = Math.max(...cleanLines.map((l) => ctx.measureText(l).width), 1);
+  const targetWidthPx = Math.min(
+    Math.ceil(maxLineW + fontSizePx * 0.35),
+    Math.max(Math.ceil(maxWidthMm * pxPerMm), 10)
+  );
+  // Extra vertical padding so Devanagari matras (upper & lower) never clip
+  const topPadPx = fontSizePx * 0.25;
+  const bottomPadPx = fontSizePx * 0.3;
+  const targetHeightPx = Math.ceil(topPadPx + cleanLines.length * lineHeightPx + bottomPadPx);
+
+  canvas.width = targetWidthPx;
+  canvas.height = targetHeightPx;
+
+  ctx.font = font;
+  ctx.fillStyle = colorCss;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = align;
+
+  const drawX =
+    align === 'center'
+      ? targetWidthPx / 2
+      : align === 'right'
+        ? targetWidthPx - fontSizePx * 0.12
+        : fontSizePx * 0.12;
+
+  cleanLines.forEach((line, idx) => {
+    const drawY = topPadPx + lineHeightPx * (idx + 0.5);
+    ctx.fillText(line, drawX, drawY, Math.max(targetWidthPx - fontSizePx * 0.24, 1));
+  });
+
+  return {
+    dataUrl: canvas.toDataURL('image/png'),
+    widthMm: targetWidthPx / pxPerMm,
+    heightMm: targetHeightPx / pxPerMm,
+  };
+}
+
+function drawSmartText(
+  doc: jsPDF,
+  text: string,
+  x: number,
+  y: number,
+  options?: {
+    fontSizePt?: number;
+    fontStyle?: 'normal' | 'bold' | 'italic';
+    color?: RGB;
+    maxWidth?: number;
+    align?: 'left' | 'center' | 'right';
+  }
+): void {
+  const fontSizePt = options?.fontSizePt ?? doc.getFontSize();
+  const fontStyle = options?.fontStyle ?? 'normal';
+  const color = options?.color ?? PALETTE.slate900;
+  const align = options?.align ?? 'left';
+  const maxWidth = options?.maxWidth ?? doc.internal.pageSize.getWidth() - PAGE_MARGIN * 2;
+
+  if (!hasComplexUnicode(text)) {
+    doc.setFont('helvetica', fontStyle);
+    doc.setFontSize(fontSizePt);
+    doc.setTextColor(...color);
+    doc.text(text, x, y, { maxWidth, align });
+    return;
+  }
+
+  const lineHeightMm = fontSizePt * 0.352778 * 1.3;
+  const rendered = renderUnicodeLinesToPng({
+    lines: [text],
+    fontSizePt,
+    fontStyle,
+    colorCss: rgbToCss(color),
+    maxWidthMm: maxWidth,
+    lineHeightMm,
+    align,
+  });
+  if (!rendered) {
+    doc.text(text, x, y, { maxWidth, align });
+    return;
+  }
+  const drawX =
+    align === 'center'
+      ? x - rendered.widthMm / 2
+      : align === 'right'
+        ? x - rendered.widthMm
+        : x;
+  const drawY = y - rendered.heightMm * 0.68;
+  doc.addImage(rendered.dataUrl, 'PNG', drawX, drawY, rendered.widthMm, rendered.heightMm);
+}
+
+function autoTableUnicode(doc: jsPDF, options: UserOptions): void {
+  const savedTexts = new Map<string, { lines: string[]; styles: Record<string, unknown> }>();
+  const origWillDraw = options.willDrawCell;
+  const origDidDraw = options.didDrawCell;
+
+  const cellKey = (data: CellHookData) =>
+    `${data.section}:${data.row.index}:${data.column.index}`;
+
+  autoTable(doc, {
+    ...options,
+    willDrawCell: (data) => {
+      if (origWillDraw) origWillDraw(data);
+      const rawLines = Array.isArray(data.cell.text)
+        ? data.cell.text.map((t) => String(t))
+        : data.cell.text
+          ? [String(data.cell.text)]
+          : [];
+      const joined = rawLines.join(' ');
+      if (joined && hasComplexUnicode(joined)) {
+        savedTexts.set(cellKey(data), {
+          lines: rawLines,
+          styles: {
+            fontSize: data.cell.styles.fontSize,
+            fontStyle: data.cell.styles.fontStyle,
+            textColor: data.cell.styles.textColor,
+            halign: data.cell.styles.halign,
+            valign: data.cell.styles.valign,
+          },
+        });
+        data.cell.text = [];
+      }
+    },
+    didDrawCell: (data) => {
+      const saved = savedTexts.get(cellKey(data));
+      if (saved) {
+        const padLeft = data.cell.padding('left');
+        const padRight = data.cell.padding('right');
+        const padTop = data.cell.padding('top');
+        const padBottom = data.cell.padding('bottom');
+        const innerW = Math.max(data.cell.width - padLeft - padRight, 4);
+        const innerH = Math.max(data.cell.height - padTop - padBottom, 3);
+        const fontSizePt = Number(saved.styles.fontSize ?? 9);
+        const fontStyle = String(saved.styles.fontStyle ?? 'normal');
+        const colorCss = rgbToCss(saved.styles.textColor);
+        const rawAlign = String(saved.styles.halign ?? 'left');
+        const align: 'left' | 'center' | 'right' =
+          rawAlign === 'center' || rawAlign === 'right' ? rawAlign : 'left';
+        const lineHeightMm = Math.max(fontSizePt * 0.352778 * 1.25, innerH / Math.max(saved.lines.length, 1));
+
+        const rendered = renderUnicodeLinesToPng({
+          lines: saved.lines,
+          fontSizePt,
+          fontStyle,
+          colorCss,
+          maxWidthMm: innerW,
+          lineHeightMm: Math.min(lineHeightMm, innerH),
+          align,
+        });
+
+        if (rendered) {
+          const drawW = Math.min(rendered.widthMm, innerW);
+          const drawH = Math.min(rendered.heightMm, innerH + 1.2);
+          const drawX =
+            align === 'center'
+              ? data.cell.x + padLeft + (innerW - drawW) / 2
+              : align === 'right'
+                ? data.cell.x + data.cell.width - padRight - drawW
+                : data.cell.x + padLeft;
+          const valign = String(saved.styles.valign ?? 'middle');
+          const drawY =
+            valign === 'top'
+              ? data.cell.y + padTop
+              : valign === 'bottom'
+                ? data.cell.y + data.cell.height - padBottom - drawH
+                : data.cell.y + (data.cell.height - drawH) / 2;
+
+          doc.addImage(rendered.dataUrl, 'PNG', drawX, drawY, drawW, drawH);
+        }
+      }
+      if (origDidDraw) origDidDraw(data);
+    },
+  });
+}
 
 function fmtDate(ms: number): string {
   return new Date(ms).toLocaleDateString('en-IN', {
@@ -128,16 +348,20 @@ function addHeaderBanner(
   doc.text(kicker.toUpperCase(), PAGE_MARGIN + 16, 11.5);
 
   // Main Title
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
-  doc.setTextColor(...PALETTE.white);
-  doc.text(title, PAGE_MARGIN + 16, 18.5, { maxWidth: pageWidth - 82 });
+  drawSmartText(doc, title, PAGE_MARGIN + 16, 18.5, {
+    fontSizePt: 15,
+    fontStyle: 'bold',
+    color: PALETTE.white,
+    maxWidth: pageWidth - 82,
+  });
 
   // Subtitle
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(203, 213, 225);
-  doc.text(subtitle, PAGE_MARGIN, 28, { maxWidth: pageWidth - 70 });
+  drawSmartText(doc, subtitle, PAGE_MARGIN, 28, {
+    fontSizePt: 8.5,
+    fontStyle: 'normal',
+    color: [203, 213, 225],
+    maxWidth: pageWidth - 70,
+  });
 
   // Right-side generated date + optional status pill
   const rightX = pageWidth - PAGE_MARGIN;
@@ -285,7 +509,7 @@ function addPageFooters(doc: jsPDF): void {
     doc.setFontSize(7.5);
     doc.setTextColor(...PALETTE.slate400);
     doc.text(
-      'Trip Xpense  |  Plan Together. Spend Smarter. Settle Easier.',
+      'Trip Xpense  |  Plan Together. Spend Smarter. Settle Easier.  |  Created by Dhananjay Ranate',
       PAGE_MARGIN,
       pageHeight - 8
     );
@@ -412,7 +636,7 @@ export async function exportCompleteTripPdf(params: {
     fmtPdfMoney(summary.remainingGroupFundPaise, cur),
   ]);
 
-  autoTable(doc, {
+  autoTableUnicode(doc, {
     ...baseTableStyles(PALETTE.navy, [1]),
     startY: y,
     head: [['Group Fund Metric', 'Amount']],
@@ -421,7 +645,7 @@ export async function exportCompleteTripPdf(params: {
   });
 
   y = addSectionTitle(doc, 'Member-wise Financial Summary', lastY(doc) + 9, PALETTE.indigo);
-  autoTable(doc, {
+  autoTableUnicode(doc, {
     ...baseTableStyles(PALETTE.indigo, [1, 2, 3, 4], (data) => {
       if (data.section === 'body' && data.column.index === 4) {
         const text = String(data.cell.raw ?? '');
@@ -450,7 +674,7 @@ export async function exportCompleteTripPdf(params: {
 
   if (contributions.length > 0) {
     y = addSectionTitle(doc, `Contributions (${contributions.length})`, lastY(doc) + 9, PALETTE.teal);
-    autoTable(doc, {
+    autoTableUnicode(doc, {
       ...baseTableStyles(PALETTE.teal, [4]),
       startY: y,
       head: [['Date', 'Member', 'Method', 'Description', 'Amount']],
@@ -471,7 +695,7 @@ export async function exportCompleteTripPdf(params: {
   if (expenses.length > 0) {
     y = addSectionTitle(doc, `Expenses (${expenses.length})`, lastY(doc) + 9, PALETTE.navy);
     if (hasAnySplits) {
-      autoTable(doc, {
+      autoTableUnicode(doc, {
         ...baseTableStyles(PALETTE.navy, [4, 6]),
         startY: y,
         head: [['Date', 'Title', 'Paid By', 'Method', 'Total Bill', 'Split With', 'Amount']],
@@ -508,7 +732,7 @@ export async function exportCompleteTripPdf(params: {
         },
       });
     } else {
-      autoTable(doc, {
+      autoTableUnicode(doc, {
         ...baseTableStyles(PALETTE.navy, [4]),
         startY: y,
         head: [['Date', 'Title', 'Paid By', 'Method', 'Amount']],
@@ -531,7 +755,7 @@ export async function exportCompleteTripPdf(params: {
 
   if (suggestions.length > 0) {
     y = addSectionTitle(doc, 'Suggested Settlements', lastY(doc) + 9, PALETTE.emerald);
-    autoTable(doc, {
+    autoTableUnicode(doc, {
       ...baseTableStyles(PALETTE.emerald, [3]),
       startY: y,
       head: [['From (Payer)', '', 'To (Receiver)', 'Amount']],
@@ -648,7 +872,7 @@ export async function exportMemberPdf(params: {
       : `Pay ${fmtPdfMoney(member.amountToPayPaise, cur)}`,
   ]);
 
-  autoTable(doc, {
+  autoTableUnicode(doc, {
     ...baseTableStyles(PALETTE.navy, [1], (data) => {
       if (
         data.section === 'body' &&
@@ -666,7 +890,7 @@ export async function exportMemberPdf(params: {
 
   if (contributions.length > 0) {
     y = addSectionTitle(doc, `Contribution History (${contributions.length})`, lastY(doc) + 9, PALETTE.teal);
-    autoTable(doc, {
+    autoTableUnicode(doc, {
       ...baseTableStyles(PALETTE.teal, [3]),
       startY: y,
       head: [['Date', 'Method', 'Description', 'Amount']],
@@ -696,7 +920,7 @@ export async function exportMemberPdf(params: {
   if (activeExpenses.length > 0) {
     y = addSectionTitle(doc, `Expense Share Breakdown (${activeExpenses.length})`, lastY(doc) + 9, PALETTE.indigo);
     if (hasSplitNames && memberNameById) {
-      autoTable(doc, {
+      autoTableUnicode(doc, {
         ...baseTableStyles(PALETTE.indigo, [2, 4]),
         startY: y,
         head: [['Date', 'Expense', 'Total Bill', 'Split With', 'Your Share']],
@@ -727,7 +951,7 @@ export async function exportMemberPdf(params: {
         },
       });
     } else {
-      autoTable(doc, {
+      autoTableUnicode(doc, {
         ...baseTableStyles(PALETTE.indigo, [2, 3]),
         startY: y,
         head: [['Date', 'Expense', 'Total Bill', 'Your Share']],
@@ -824,7 +1048,7 @@ export async function exportBudgetPlanPdf(params: {
     fmtPdfMoney(plusOne.totalPaise, cur),
   ]);
 
-  autoTable(doc, {
+  autoTableUnicode(doc, {
     ...baseTableStyles(PALETTE.navy, [1, 2]),
     startY: y,
     head: [['Scenario', 'Per Head', 'Total Budget']],
@@ -838,7 +1062,7 @@ export async function exportBudgetPlanPdf(params: {
 
   if (plan.items.length > 0) {
     y = addSectionTitle(doc, `Planned Expense Items (${plan.items.length})`, lastY(doc) + 9, PALETTE.teal);
-    autoTable(doc, {
+    autoTableUnicode(doc, {
       ...baseTableStyles(PALETTE.teal, [2]),
       startY: y,
       head: [['Item', 'Pricing Type', 'Effective Amount']],
@@ -858,7 +1082,7 @@ export async function exportBudgetPlanPdf(params: {
   }
 
   y = addSectionTitle(doc, `Member-wise Per Head Share (${peopleCount})`, lastY(doc) + 9, PALETTE.indigo);
-  autoTable(doc, {
+  autoTableUnicode(doc, {
     ...baseTableStyles(PALETTE.indigo, [1]),
     startY: y,
     head: [['Member', 'Estimated Share']],
@@ -872,7 +1096,7 @@ export async function exportBudgetPlanPdf(params: {
   if (plan.routePlan) {
     const rp = plan.routePlan;
     y = addSectionTitle(doc, 'Optimized Route & Petrol Estimate', lastY(doc) + 9, PALETTE.navy);
-    autoTable(doc, {
+    autoTableUnicode(doc, {
       ...baseTableStyles(PALETTE.navy, [1]),
       startY: y,
       head: [['Route Leg / Metric', 'Distance & Estimate']],

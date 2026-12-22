@@ -8,6 +8,7 @@ import {
   Edit3,
   Eye,
   FileDown,
+  Fuel,
   Handshake,
   Info,
   Plus,
@@ -32,18 +33,6 @@ import {
 } from '../domain/splitCalculator';
 import { exportCompleteTripPdf } from '../services/pdfReports';
 import { syncPendingQueue } from '../services/firebaseSync';
-import {
-  CURRENT_ROUTE_VERSION,
-  cacheSelectedPlace,
-  computeShortestRoute,
-  formatDuration,
-  recalculateRouteFuel,
-  switchRouteOption,
-  type RoutePreference,
-} from '../services/routePlanner';
-import { LocationSearchInput } from './LocationSearchInput';
-import { RouteMap } from './RouteMap';
-import { RouteSummaryDetails } from './RouteSummaryDetails';
 import type {
   Account,
   AccountTransaction,
@@ -313,17 +302,9 @@ export const TripDashboardView: React.FC<{
   const [pPeople, setPPeople] = useState('');
   const [pIsPerPerson, setPIsPerPerson] = useState(false);
 
-  // Trip Route Planner state
-  const [trStart, setTrStart] = useState('');
-  const [trStopInput, setTrStopInput] = useState('');
-  const [trStops, setTrStops] = useState<string[]>([]);
-  const [trReturn, setTrReturn] = useState(false);
+  // Trip Mileage / Average calculator state
   const [trMileage, setTrMileage] = useState('18');
   const [trPetrolPrice, setTrPetrolPrice] = useState('112');
-  const [trLoading, setTrLoading] = useState(false);
-  const [trError, setTrError] = useState<string | null>(null);
-  const [trPreference, setTrPreference] = useState<RoutePreference>('shortest');
-  const [showTrQuickKmCalc, setShowTrQuickKmCalc] = useState(false);
   const [trManualKm, setTrManualKm] = useState('');
 
   // Settle state
@@ -350,11 +331,8 @@ export const TripDashboardView: React.FC<{
     setSettlements(b.settlements);
     setReceipts(b.receipts);
     setAuditLogs(b.auditLogs);
-    if (b.trip?.plannedRoutePlan && !trStart) {
+    if (b.trip?.plannedRoutePlan) {
       const rp = b.trip.plannedRoutePlan;
-      setTrStart(rp.startSpot);
-      setTrStops(rp.stops);
-      setTrReturn(rp.returnToStart);
       setTrMileage(String(rp.mileageKmPerL));
       setTrPetrolPrice(String(rp.petrolPricePerL));
     }
@@ -518,7 +496,9 @@ export const TripDashboardView: React.FC<{
     setEPaidBy(exp.paidByMemberId ?? activeMembers[0]?.id ?? '');
     setEPayerAmounts({});
     setESplitMethod(exp.splitMethod);
-    const expSplits = splits.filter((s) => s.expenseId === exp.id);
+    const expSplits = splits.filter(
+      (s) => s.expenseId === exp.id && !s.isDeleted && s.sharePaise > 0
+    );
     setESelectedMembers(expSplits.map((s) => s.memberId));
     setECustomInputs(
       Object.fromEntries(expSplits.map((s) => [s.memberId, toEditableAmount(s.sharePaise)]))
@@ -576,6 +556,10 @@ export const TripDashboardView: React.FC<{
           map[m.id] = Number.parseInt(eCustomInputs[m.id] || '0', 10) || 0;
         }
         computedSplits = unequalWeightSplit(totalPaise, map);
+      }
+
+      if (totalPaise > 0) {
+        computedSplits = computedSplits.filter((s) => s.sharePaise > 0);
       }
 
       if (editingExpenseId) {
@@ -1062,127 +1046,196 @@ export const TripDashboardView: React.FC<{
             {filteredExpenses.length === 0 ? (
               <div className="card text-muted">No expenses recorded yet.</div>
             ) : (
-              filteredExpenses.map((e) => {
-                const payer =
-                  e.paymentSource === 'common_fund'
-                    ? e.paidByMemberId
-                      ? `Common Fund (by ${memberNameById[e.paidByMemberId] ?? 'Member'})`
-                      : 'Common Fund'
-                    : `Paid by ${memberNameById[e.paidByMemberId ?? ''] ?? 'Member'}`;
-                const expSplits = splits.filter((s) => s.expenseId === e.id);
-                const rec = e.receiptId ? receiptById[e.receiptId] : undefined;
-                const isSplitExpanded = expandedExpenseSplitId === e.id;
+              (() => {
+                const groups: Array<{
+                  dateKey: string;
+                  dateLabel: string;
+                  sortTs: number;
+                  totalPaise: number;
+                  items: typeof filteredExpenses;
+                }> = [];
+                const groupMap = new Map<string, (typeof groups)[number]>();
 
-                return (
-                  <div key={e.id} className="card">
-                    <div className="row-between">
-                      <div>
-                        <strong>{e.title}</strong>
-                        <div
-                          className="text-muted"
-                          style={{
-                            textTransform: 'capitalize',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 6,
-                            flexWrap: 'wrap',
-                          }}
-                        >
-                          <span>
-                            {e.category ? `${e.category} • ` : ''}
-                            {payer} ({e.paymentMethod}) • Split: {expSplits.length}
-                          </span>
-                          {expSplits.length > 0 && (
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline"
-                              style={{ padding: '2px 6px', fontSize: 11 }}
-                              title="Show included members"
-                              onClick={(ev) => {
-                                ev.stopPropagation();
-                                setExpandedExpenseSplitId(isSplitExpanded ? null : e.id);
-                              }}
-                            >
-                              <Info size={12} />
-                            </button>
-                          )}
-                        </div>
-                        <div className="text-muted">
-                          {new Date(e.expenseDate).toLocaleString()}
-                        </div>
-                      </div>
-                      <div style={{ textAlign: 'right' }}>
-                        <strong style={{ fontSize: 16 }}>
-                          {expSplits.length > 0
-                            ? `${formatCurrency(e.amountPaise, cur)} / ${expSplits.length}`
-                            : formatCurrency(e.amountPaise, cur)}
-                        </strong>
-                        <div style={{ display: 'flex', gap: 6, marginTop: 6, justifyContent: 'flex-end' }}>
-                          {rec && (
-                            <button
-                              className="btn btn-sm btn-outline"
-                              onClick={() => {
-                                setActiveReceipt(rec);
-                                openModal('receipt');
-                              }}
-                            >
-                              <Receipt size={13} />
-                            </button>
-                          )}
-                          {canEdit && (
-                            <button
-                              className="btn btn-sm btn-outline"
-                              title="Edit Expense"
-                              onClick={() => openEditExpenseModal(e)}
-                            >
-                              <Edit3 size={13} />
-                            </button>
-                          )}
-                          {canEdit && (
-                            <button
-                              className="btn btn-sm btn-danger"
-                              title="Delete Expense"
-                              onClick={() =>
-                                setConfirmAction({
-                                  title: 'Delete Expense?',
-                                  message: `Are you sure you want to delete "${e.title}" (${formatCurrency(e.amountPaise, cur)})?`,
-                                  confirmLabel: 'Delete',
-                                  onConfirm: async () => {
-                                    await TripRepository.softDeleteExpense(trip.id, e.id, userId);
-                                    setDeletedExpenseUndo(e);
-                                    await loadBundle();
-                                  },
-                                })
-                              }
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    {isSplitExpanded && expSplits.length > 0 && (
-                      <div
-                        className="text-muted"
+                for (const exp of filteredExpenses) {
+                  const dt = new Date(exp.expenseDate);
+                  const dd = String(dt.getDate()).padStart(2, '0');
+                  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+                  const yyyy = dt.getFullYear();
+                  const dateKey = `${yyyy}-${mm}-${dd}`;
+                  const dateLabel = `${dd}/${mm}/${yyyy}`;
+                  let grp = groupMap.get(dateKey);
+                  if (!grp) {
+                    grp = {
+                      dateKey,
+                      dateLabel,
+                      sortTs: new Date(yyyy, dt.getMonth(), dt.getDate()).getTime(),
+                      totalPaise: 0,
+                      items: [],
+                    };
+                    groupMap.set(dateKey, grp);
+                    groups.push(grp);
+                  }
+                  grp.totalPaise += exp.amountPaise;
+                  grp.items.push(exp);
+                }
+
+                groups.sort((a, b) => b.sortTs - a.sortTs);
+
+                return groups.map((grp) => (
+                  <div key={grp.dateKey} style={{ marginBottom: 14 }}>
+                    <div
+                      className="row-between"
+                      style={{
+                        padding: '6px 12px',
+                        marginBottom: 8,
+                        borderRadius: 12,
+                        background: 'var(--surface)',
+                        border: '1px solid var(--border)',
+                        boxShadow: 'var(--shadow-sm)',
+                      }}
+                    >
+                      <strong
                         style={{
-                          marginTop: 8,
-                          paddingTop: 8,
-                          borderTop: '1px solid var(--border)',
-                          fontSize: 12,
+                          fontSize: 13,
+                          color: 'var(--text)',
+                          letterSpacing: '0.01em',
                         }}
                       >
-                        <strong>Included ({expSplits.length}): </strong>
-                        {expSplits
-                          .map(
-                            (s) =>
-                              `${memberNameById[s.memberId] ?? 'Member'} (${formatCurrency(s.sharePaise, cur)})`
-                          )
-                          .join(', ')}
-                      </div>
-                    )}
+                        {grp.dateLabel}
+                      </strong>
+                      <span
+                        className="text-teal"
+                        style={{ fontSize: 12, fontWeight: 700 }}
+                      >
+                        Total: {formatCurrency(grp.totalPaise, cur)}
+                      </span>
+                    </div>
+                    {grp.items.map((e) => {
+                      const payer =
+                        e.paymentSource === 'common_fund'
+                          ? e.paidByMemberId
+                            ? `Common Fund (by ${memberNameById[e.paidByMemberId] ?? 'Member'})`
+                            : 'Common Fund'
+                          : `Paid by ${memberNameById[e.paidByMemberId ?? ''] ?? 'Member'}`;
+                      const expSplits = splits.filter(
+                        (s) => s.expenseId === e.id && !s.isDeleted && s.sharePaise > 0
+                      );
+                      const rec = e.receiptId ? receiptById[e.receiptId] : undefined;
+                      const isSplitExpanded = expandedExpenseSplitId === e.id;
+
+                      return (
+                        <div key={e.id} className="card">
+                          <div className="row-between">
+                            <div>
+                              <strong>{e.title}</strong>
+                              <div
+                                className="text-muted"
+                                style={{
+                                  textTransform: 'capitalize',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: 6,
+                                  flexWrap: 'wrap',
+                                }}
+                              >
+                                <span>
+                                  {e.category ? `${e.category} • ` : ''}
+                                  {payer} ({e.paymentMethod}) • Split: {expSplits.length}
+                                </span>
+                                {expSplits.length > 0 && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm btn-outline"
+                                    style={{ padding: '2px 6px', fontSize: 11 }}
+                                    title="Show included members"
+                                    onClick={(ev) => {
+                                      ev.stopPropagation();
+                                      setExpandedExpenseSplitId(isSplitExpanded ? null : e.id);
+                                    }}
+                                  >
+                                    <Info size={12} />
+                                  </button>
+                                )}
+                              </div>
+                              <div className="text-muted">
+                                {new Date(e.expenseDate).toLocaleString()}
+                              </div>
+                            </div>
+                            <div style={{ textAlign: 'right' }}>
+                              <strong style={{ fontSize: 16 }}>
+                                {expSplits.length > 0
+                                  ? `${formatCurrency(e.amountPaise, cur)} / ${expSplits.length}`
+                                  : formatCurrency(e.amountPaise, cur)}
+                              </strong>
+                              <div style={{ display: 'flex', gap: 6, marginTop: 6, justifyContent: 'flex-end' }}>
+                                {rec && (
+                                  <button
+                                    className="btn btn-sm btn-outline"
+                                    onClick={() => {
+                                      setActiveReceipt(rec);
+                                      openModal('receipt');
+                                    }}
+                                  >
+                                    <Receipt size={13} />
+                                  </button>
+                                )}
+                                {canEdit && (
+                                  <button
+                                    className="btn btn-sm btn-outline"
+                                    title="Edit Expense"
+                                    onClick={() => openEditExpenseModal(e)}
+                                  >
+                                    <Edit3 size={13} />
+                                  </button>
+                                )}
+                                {canEdit && (
+                                  <button
+                                    className="btn btn-sm btn-danger"
+                                    title="Delete Expense"
+                                    onClick={() =>
+                                      setConfirmAction({
+                                        title: 'Delete Expense?',
+                                        message: `Are you sure you want to delete "${e.title}" (${formatCurrency(e.amountPaise, cur)})?`,
+                                        confirmLabel: 'Delete',
+                                        onConfirm: async () => {
+                                          await TripRepository.softDeleteExpense(trip.id, e.id, userId);
+                                          setDeletedExpenseUndo(e);
+                                          await loadBundle();
+                                        },
+                                      })
+                                    }
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          {isSplitExpanded && expSplits.length > 0 && (
+                            <div
+                              className="text-muted"
+                              style={{
+                                marginTop: 8,
+                                paddingTop: 8,
+                                borderTop: '1px solid var(--border)',
+                                fontSize: 12,
+                              }}
+                            >
+                              <strong>Included ({expSplits.length}): </strong>
+                              {expSplits
+                                .map(
+                                  (s) =>
+                                    `${memberNameById[s.memberId] ?? 'Member'} (${formatCurrency(s.sharePaise, cur)})`
+                                )
+                                .join(', ')}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
-                );
-              })
+                ));
+              })()
             )}
           </>
         )}
@@ -1427,92 +1480,164 @@ export const TripDashboardView: React.FC<{
               </div>
             ))}
 
-            <div className="card" style={{ marginTop: 16 }}>
-              <div
-                className="row-between"
-                style={{ cursor: 'pointer' }}
-                onClick={() => setShowOptimizedSuggestions((v) => !v)}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  {showOptimizedSuggestions ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-                  <h3 style={{ margin: 0 }}>Optimized Settlement Suggestions</h3>
-                </div>
-                {showOptimizedSuggestions && (
-                  <button
-                    className="btn btn-sm btn-teal"
-                    onClick={async (ev) => {
-                      ev.stopPropagation();
-                      const lines = [
-                        `*Trip Xpense - ${trip.name}*`,
-                        `Total Expenses: ${formatCurrency(summary.totalExpensesPaise, cur)}`,
-                        '',
-                        '*Settlements:*',
-                        ...(suggestions.length === 0
-                          ? ['All balances settled!']
-                          : suggestions.map(
-                              (s) =>
-                                `• ${s.fromMemberName} -> ${s.toMemberName}: ${formatCurrency(s.amountPaise, cur)}`
-                            )),
-                      ].join('\n');
-                      if (navigator.share) {
-                        try {
-                          await navigator.share({ title: `${trip.name} Settlements`, text: lines });
-                          return;
-                        } catch {
-                          // fallback to WhatsApp URL
-                        }
-                      }
-                      window.open(`https://wa.me/?text=${encodeURIComponent(lines)}`, '_blank');
-                    }}
-                  >
-                    <Share2 size={14} /> Share on WhatsApp
-                  </button>
-                )}
-              </div>
-              {showOptimizedSuggestions && (
-                <div style={{ marginTop: 10 }}>
-                  {suggestions.length === 0 ? (
-                    <div className="text-muted">All member balances are settled!</div>
-                  ) : (
-                    suggestions.map((s, idx) => (
-                      <div
-                        key={idx}
-                        className="row-between"
-                        style={{
-                          padding: '8px 0',
-                          borderTop: idx > 0 ? '1px solid var(--border)' : 'none',
-                        }}
-                      >
-                        <div>
-                          <strong>
-                            {s.fromMemberName} → {s.toMemberName}
-                          </strong>
-                          <div className="text-muted">
-                            Suggested: {formatCurrency(s.amountPaise, cur)}
-                          </div>
-                        </div>
-                        {canEdit && (
-                          <button
-                            className="btn btn-sm btn-teal"
-                            onClick={() => {
-                              setSCustomMode(false);
-                              setSFromId(s.fromMemberId);
-                              setSToId(s.toMemberId);
-                              setSAmount(toEditableAmount(s.amountPaise));
-                              setSMethod('gpay');
-                              setModalError(null);
-                              openModal('settle');
-                            }}
-                          >
-                            <Handshake size={14} /> Settle
-                          </button>
+            {(() => {
+              const totalToPayPaise = memberSummaries.reduce(
+                (acc, m) => acc + (m.netBalancePaise < 0 ? -m.netBalancePaise : 0),
+                0
+              );
+              const totalToReceivePaise = memberSummaries.reduce(
+                (acc, m) => acc + (m.netBalancePaise > 0 ? m.netBalancePaise : 0),
+                0
+              );
+              const fundPayouts: Array<{ memberId: string; fullName: string; amountPaise: number }> = [];
+              if (summary.remainingGroupFundPaise > 0 && totalToReceivePaise > totalToPayPaise) {
+                const receivedByMember = new Map<string, number>();
+                for (const s of suggestions) {
+                  receivedByMember.set(
+                    s.toMemberId,
+                    (receivedByMember.get(s.toMemberId) ?? 0) + s.amountPaise
+                  );
+                }
+                for (const m of memberSummaries) {
+                  if (m.netBalancePaise > 0) {
+                    const leftToReceive = m.netBalancePaise - (receivedByMember.get(m.memberId) ?? 0);
+                    if (leftToReceive > 0) {
+                      fundPayouts.push({
+                        memberId: m.memberId,
+                        fullName: m.fullName,
+                        amountPaise: leftToReceive,
+                      });
+                    }
+                  }
+                }
+              }
+
+              return (
+                <>
+                  <div className="card" style={{ marginTop: 16 }}>
+                    <div
+                      className="row-between"
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => setShowOptimizedSuggestions((v) => !v)}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        {showOptimizedSuggestions ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                        <h3 style={{ margin: 0 }}>Optimized Settlement Suggestions</h3>
+                      </div>
+                      {showOptimizedSuggestions && (
+                        <button
+                          className="btn btn-sm btn-teal"
+                          onClick={async (ev) => {
+                            ev.stopPropagation();
+                            const lines = [
+                              `*Trip Xpense - ${trip.name}*`,
+                              `Total Expenses: ${formatCurrency(summary.totalExpensesPaise, cur)}`,
+                              '',
+                              '*Settlements:*',
+                              ...(suggestions.length === 0
+                                ? ['All member-to-member balances settled!']
+                                : suggestions.map(
+                                    (s) =>
+                                      `• ${s.fromMemberName} -> ${s.toMemberName}: ${formatCurrency(s.amountPaise, cur)}`
+                                  )),
+                              ...(fundPayouts.length > 0
+                                ? [
+                                    '',
+                                    `*Common Fund Left: ${formatCurrency(summary.remainingGroupFundPaise, cur)}*`,
+                                    ...fundPayouts.map(
+                                      (fp) =>
+                                        `• Common Fund -> ${fp.fullName}: ${formatCurrency(fp.amountPaise, cur)}`
+                                    ),
+                                    `Total: ${formatCurrency(totalToPayPaise, cur)} + ${formatCurrency(summary.remainingGroupFundPaise, cur)} = ${formatCurrency(totalToReceivePaise, cur)}`,
+                                  ]
+                                : []),
+                            ].join('\n');
+                            if (navigator.share) {
+                              try {
+                                await navigator.share({ title: `${trip.name} Settlements`, text: lines });
+                                return;
+                              } catch {
+                                // fallback to WhatsApp URL
+                              }
+                            }
+                            window.open(`https://wa.me/?text=${encodeURIComponent(lines)}`, '_blank');
+                          }}
+                        >
+                          <Share2 size={14} /> Share on WhatsApp
+                        </button>
+                      )}
+                    </div>
+                    {showOptimizedSuggestions && (
+                      <div style={{ marginTop: 10 }}>
+                        {suggestions.length === 0 && fundPayouts.length === 0 ? (
+                          <div className="text-muted">All member balances are settled!</div>
+                        ) : (
+                          <>
+                            {suggestions.map((s, idx) => (
+                              <div
+                                key={idx}
+                                className="row-between"
+                                style={{
+                                  padding: '8px 0',
+                                  borderTop: idx > 0 ? '1px solid var(--border)' : 'none',
+                                }}
+                              >
+                                <div>
+                                  <strong>
+                                    {s.fromMemberName} → {s.toMemberName}
+                                  </strong>
+                                  <div className="text-muted">
+                                    Suggested: {formatCurrency(s.amountPaise, cur)}
+                                  </div>
+                                </div>
+                                {canEdit && (
+                                  <button
+                                    className="btn btn-sm btn-teal"
+                                    onClick={() => {
+                                      setSCustomMode(false);
+                                      setSFromId(s.fromMemberId);
+                                      setSToId(s.toMemberId);
+                                      setSAmount(toEditableAmount(s.amountPaise));
+                                      setSMethod('gpay');
+                                      setModalError(null);
+                                      openModal('settle');
+                                    }}
+                                  >
+                                    <Handshake size={14} /> Settle
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                            {fundPayouts.map((fp) => (
+                              <div
+                                key={`fund-${fp.memberId}`}
+                                className="row-between"
+                                style={{
+                                  padding: '8px 0',
+                                  borderTop: '1px solid var(--border)',
+                                }}
+                              >
+                                <div>
+                                  <strong className="text-teal">
+                                    Common Fund → {fp.fullName}
+                                  </strong>
+                                  <div className="text-muted">
+                                    From Remaining Group Fund: {formatCurrency(fp.amountPaise, cur)}
+                                  </div>
+                                </div>
+                                <strong className="text-teal">
+                                  {formatCurrency(fp.amountPaise, cur)}
+                                </strong>
+                              </div>
+                            ))}
+                          </>
                         )}
                       </div>
-                    ))
-                  )}
-                </div>
-              )}
-            </div>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
 
             <div className="card" style={{ marginTop: 12 }}>
               <div
@@ -2156,8 +2281,7 @@ export const TripDashboardView: React.FC<{
                 </div>
               )}
 
-              {canEdit && (
-                <div className="card">
+              <div className="card">
                   <p className="text-muted" style={{ marginTop: 0 }}>
                     Pre-trip planning calculator — does not affect actual Cash/Online balances or
                     Settlements.
@@ -2289,11 +2413,10 @@ export const TripDashboardView: React.FC<{
                     </div>
                   </form>
                 </div>
-              )}
 
               <div className="row-between" style={{ marginBottom: 8 }}>
                 <h3 style={{ margin: 0 }}>Planned Items ({items.length})</h3>
-                {items.length > 0 && canEdit && (
+                {items.length > 0 && (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     <button
                       type="button"
@@ -2348,8 +2471,7 @@ export const TripDashboardView: React.FC<{
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <strong>{formatCurrency(effective, cur)}</strong>
-                        {canEdit && (
-                          <>
+                        <>
                             <button
                               className="btn btn-sm btn-outline"
                               title="Edit Item"
@@ -2370,110 +2492,33 @@ export const TripDashboardView: React.FC<{
                               <Trash2 size={13} />
                             </button>
                           </>
-                        )}
                       </div>
                     </div>
                   );
                 })
               )}
 
-              <div className="card" style={{ marginTop: 14 }}>
-                <strong style={{ display: 'block', marginBottom: 6 }}>
-                  Smart Spot & Route Map (Free)
-                </strong>
-                <p className="text-muted" style={{ marginTop: 0 }}>
-                  Find shortest highway route, compare order, and detect tolls.
-                </p>
-                {canEdit && (
-                  <>
-                    {trError && <p className="text-error">{trError}</p>}
-                    <label className="label">Starting Point</label>
-                    <LocationSearchInput
-                      value={trStart}
-                      onChange={setTrStart}
-                      onSelect={(sg) => setTrStart(sg.label)}
-                      placeholder="e.g. Pune, Ujjain, Mumbai Airport"
-                    />
-                    <label className="label">Add Spot to Visit</label>
-                    <LocationSearchInput
-                      clearOnSelect
-                      value={trStopInput}
-                      onChange={setTrStopInput}
-                      onSelect={(sg) => {
-                        setTrStops((prev) => [...prev, sg.label]);
-                      }}
-                      placeholder="e.g. Mahakaleshwar Temple, Lonavala, Goa Beach"
-                      rightAction={
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          style={{ height: 42, marginBottom: 8 }}
-                          onClick={() => {
-                            if (!trStopInput.trim()) return;
-                            setTrStops([...trStops, trStopInput.trim()]);
-                            setTrStopInput('');
-                          }}
-                        >
-                          <Plus size={16} />
-                        </button>
-                      }
-                    />
-                    {trStops.length > 0 && (
-                      <div className="chip-row" style={{ marginBottom: 10 }}>
-                        {trStops.map((s, idx) => (
-                          <div
-                            key={`${s}-${idx}`}
-                            className="chip active"
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                          >
-                            <span>{idx + 1}. {s}</span>
-                            {idx > 0 && (
-                              <button
-                                type="button"
-                                title="Move stop earlier"
-                                onClick={() => {
-                                  const next = [...trStops];
-                                  [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
-                                  setTrStops(next);
-                                }}
-                                style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, fontWeight: 700 }}
-                              >
-                                ←
-                              </button>
-                            )}
-                            {idx < trStops.length - 1 && (
-                              <button
-                                type="button"
-                                title="Move stop later"
-                                onClick={() => {
-                                  const next = [...trStops];
-                                  [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
-                                  setTrStops(next);
-                                }}
-                                style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, fontWeight: 700 }}
-                              >
-                                →
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              title="Remove stop"
-                              onClick={() => setTrStops(trStops.filter((_, i) => i !== idx))}
-                              style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, fontWeight: 700 }}
-                            >
-                              ×
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
+              {(() => {
+                const km = Number.parseFloat(trManualKm) || 0;
+                const mileageNum = Number.parseFloat(trMileage) || 0;
+                const priceNum = Number.parseFloat(trPetrolPrice) || 0;
+                const valid = km > 0 && mileageNum > 0 && priceNum > 0;
+                const liters = valid ? Math.round((km / mileageNum) * 10) / 10 : 0;
+                const paise = valid ? Math.round((km / mileageNum) * priceNum * 100) : 0;
+
+                return (
+                  <div className="card" style={{ marginTop: 14 }}>
+                    <strong style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
+                      <Fuel size={16} color="var(--teal)" /> Mileage / Average Calculator
+                    </strong>
                     <div className="grid-2">
                       <div>
-                        <label className="label">Mileage (km/L)</label>
+                        <label className="label">Mileage / Avg (km/L)</label>
                         <input
                           className="field"
                           type="number"
                           step="0.1"
+                          min="0"
                           value={trMileage}
                           onChange={(e) => setTrMileage(e.target.value)}
                         />
@@ -2484,414 +2529,70 @@ export const TripDashboardView: React.FC<{
                           className="field"
                           type="number"
                           step="0.1"
+                          min="0"
                           value={trPetrolPrice}
                           onChange={(e) => setTrPetrolPrice(e.target.value)}
                         />
                       </div>
                     </div>
-                    <div className="row-between" style={{ marginBottom: 10 }}>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+                    <div
+                      style={{
+                        padding: 10,
+                        borderRadius: 10,
+                        background: 'var(--surface-alt)',
+                        border: '1px solid var(--border)',
+                      }}
+                    >
+                      <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                        <div style={{ flex: '1 1 160px' }}>
+                          <label className="label" style={{ marginBottom: 4 }}>
+                            Total Distance (km)
+                          </label>
                           <input
-                            type="checkbox"
-                            checked={trReturn}
-                            onChange={(e) => setTrReturn(e.target.checked)}
+                            className="field"
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            placeholder="e.g. 150"
+                            value={trManualKm}
+                            onChange={(e) => setTrManualKm(e.target.value)}
+                            style={{ marginBottom: 0 }}
                           />
-                          Round Trip
-                        </label>
-                        <select
-                          aria-label="Route optimization preference"
-                          value={trPreference}
-                          onChange={(e) => setTrPreference(e.target.value as RoutePreference)}
-                          style={{
-                            fontSize: 12,
-                            padding: '4px 8px',
-                            borderRadius: 8,
-                            border: '1px solid var(--border)',
-                            background: 'var(--surface-alt)',
-                            color: 'var(--text)',
-                          }}
-                        >
-                          <option value="shortest">Shortest Distance</option>
-                          <option value="fastest">Fastest Time</option>
-                        </select>
-                      </div>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          onClick={() => setShowTrQuickKmCalc((prev) => !prev)}
-                        >
-                          Quick KM Calc
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          disabled={trLoading}
-                          onClick={async () => {
-                            setTrError(null);
-                            setTrLoading(true);
-                            try {
-                              const rp = trip.plannedRoutePlan;
-                              const startToUse = trStart.trim() || rp?.startSpot || '';
-                              const stopsToUse = trStopInput.trim()
-                                ? [...trStops, trStopInput.trim()]
-                                : trStops.length > 0
-                                  ? trStops
-                                  : rp?.stops ?? [];
-                              if (trStopInput.trim()) {
-                                setTrStops(stopsToUse);
-                                setTrStopInput('');
-                              }
-                              if (!trStart.trim() && startToUse) setTrStart(startToUse);
-                              if (trStops.length === 0 && stopsToUse.length > 0) setTrStops(stopsToUse);
-
-                              const mileageNum = Number.parseFloat(trMileage) || 18;
-                              const priceNum = Number.parseFloat(trPetrolPrice) || 112;
-
-                              const sameRouteAsSaved =
-                                rp &&
-                                rp.routeVersion === CURRENT_ROUTE_VERSION &&
-                                (rp.alternatives?.length ?? 0) > 0 &&
-                                (rp.routePreference ?? 'shortest') === trPreference &&
-                                rp.startSpot.trim().toLowerCase() === startToUse.trim().toLowerCase() &&
-                                rp.returnToStart === trReturn &&
-                                rp.stops.length === stopsToUse.length &&
-                                rp.stops.every(
-                                  (s, idx) => s.trim().toLowerCase() === stopsToUse[idx].trim().toLowerCase()
-                                );
-
-                              const summary = sameRouteAsSaved
-                                ? recalculateRouteFuel(rp, mileageNum, priceNum)
-                                : await computeShortestRoute({
-                                    startSpot: startToUse,
-                                    stops: stopsToUse,
-                                    returnToStart: trReturn,
-                                    mileageKmPerL: mileageNum,
-                                    petrolPricePerL: priceNum,
-                                    routePreference: trPreference,
-                                  });
-                              await TripRepository.updateTrip(
-                                trip.id,
-                                { plannedRoutePlan: summary },
-                                userId
-                              );
-                              await loadBundle();
-                            } catch (err) {
-                              setTrError(err instanceof Error ? err.message : String(err));
-                            } finally {
-                              setTrLoading(false);
-                            }
-                          }}
-                        >
-                          {trLoading ? 'Calculating...' : 'Optimize Route & Map'}
-                        </button>
-                      </div>
-                    </div>
-
-                    {showTrQuickKmCalc && (() => {
-                      const km = Number.parseFloat(trManualKm) || 0;
-                      const mileageNum = Number.parseFloat(trMileage) || 0;
-                      const priceNum = Number.parseFloat(trPetrolPrice) || 0;
-                      const valid = km > 0 && mileageNum > 0 && priceNum > 0;
-                      const liters = valid ? Math.round((km / mileageNum) * 10) / 10 : 0;
-                      const paise = valid ? Math.round((km / mileageNum) * priceNum * 100) : 0;
-                      return (
-                        <div
-                          style={{
-                            marginBottom: 10,
-                            padding: 10,
-                            borderRadius: 10,
-                            background: 'var(--surface-alt)',
-                            border: '1px solid var(--border)',
-                          }}
-                        >
-                          <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
-                            <div style={{ flex: '1 1 160px' }}>
-                              <label className="label" style={{ marginBottom: 4 }}>
-                                Total Distance (km)
-                              </label>
-                              <input
-                                className="field"
-                                type="number"
-                                step="0.1"
-                                min="0"
-                                placeholder="e.g. 150"
-                                value={trManualKm}
-                                onChange={(e) => setTrManualKm(e.target.value)}
-                                style={{ marginBottom: 0 }}
-                              />
-                            </div>
-                            <div style={{ textAlign: 'right', minWidth: 140 }}>
-                              <div className="text-muted" style={{ fontSize: 12 }}>
-                                Fuel: <strong>{liters} L</strong>
-                              </div>
-                              <strong className="text-teal" style={{ fontSize: 15 }}>
-                                {formatCurrency(paise, cur)}
-                              </strong>
-                            </div>
+                        </div>
+                        <div style={{ textAlign: 'right', minWidth: 140 }}>
+                          <div className="text-muted" style={{ fontSize: 12 }}>
+                            Fuel: <strong>{liters} L</strong>
                           </div>
-                          {valid && (
-                            <div style={{ marginTop: 8, display: 'flex', justifyContent: 'flex-end' }}>
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-teal"
-                                onClick={() =>
-                                  saveItems([
-                                    ...items,
-                                    {
-                                      id: `${Date.now()}-petrol-km`,
-                                      title: `Petrol (${km} km)`,
-                                      amountPaise: paise,
-                                      isPerPerson: false,
-                                    },
-                                  ])
-                                }
-                              >
-                                + Add Petrol to Plan
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })()}
-                  </>
-                )}
-
-                {trip.plannedRoutePlan && (() => {
-                  const appendSpotToTripRoute = async (
-                    spotLabel: string,
-                    place?: { label: string; lat: number; lon: number }
-                  ) => {
-                    const clean = spotLabel.trim();
-                    if (!clean || !trip.plannedRoutePlan) return;
-                    if (place) cacheSelectedPlace(place);
-                    const rp = trip.plannedRoutePlan;
-                    const nextStops = [...rp.stops, clean];
-                    setTrStops(nextStops);
-                    setTrLoading(true);
-                    setTrError(null);
-                    try {
-                      const updated = await computeShortestRoute({
-                        startSpot: rp.startSpot,
-                        stops: nextStops,
-                        returnToStart: rp.returnToStart,
-                        mileageKmPerL: rp.mileageKmPerL,
-                        petrolPricePerL: rp.petrolPricePerL,
-                        routePreference: rp.routePreference ?? trPreference,
-                      });
-                      await TripRepository.updateTrip(
-                        trip.id,
-                        { plannedRoutePlan: updated },
-                        userId
-                      );
-                      await loadBundle();
-                    } catch (err) {
-                      setTrError(err instanceof Error ? err.message : String(err));
-                    } finally {
-                      setTrLoading(false);
-                    }
-                  };
-
-                  return (
-                  <div
-                    style={{
-                      padding: 12,
-                      borderRadius: 12,
-                      background: 'var(--surface-alt)',
-                      border: '1px solid var(--border)',
-                    }}
-                  >
-                    <RouteMap
-                      routePlan={trip.plannedRoutePlan}
-                      onAddWaypoint={
-                        !canEdit
-                          ? undefined
-                          : (place) => appendSpotToTripRoute(place.label, place)
-                      }
-                    />
-
-                    {trip.plannedRoutePlan.originalDistanceKm !== undefined && (
-                      <div
-                        style={{
-                          padding: 10,
-                          borderRadius: 10,
-                          background: 'var(--surface)',
-                          border: '1px solid var(--border)',
-                          marginBottom: 10,
-                          fontSize: 12,
-                        }}
-                      >
-                        <strong style={{ display: 'block', marginBottom: 4 }}>
-                          Your Order vs Suggested Best Order
-                        </strong>
-                        <div className="row-between">
-                          <span className="text-muted">Your Order:</span>
-                          <span>
-                            {trip.plannedRoutePlan.originalDistanceKm} km •{' '}
-                            {formatDuration(trip.plannedRoutePlan.originalDurationMinutes ?? 0)} •{' '}
-                            {formatCurrency(trip.plannedRoutePlan.originalPetrolPaise ?? 0, cur)}
-                          </span>
-                        </div>
-                        <div className="row-between" style={{ marginTop: 2 }}>
-                          <span className="text-teal" style={{ fontWeight: 700 }}>
-                            Suggested Best:
-                          </span>
-                          <strong className="text-teal">
-                            {trip.plannedRoutePlan.totalDistanceKm} km •{' '}
-                            {formatDuration(trip.plannedRoutePlan.totalDurationMinutes)} •{' '}
-                            {formatCurrency(trip.plannedRoutePlan.estimatedPetrolPaise, cur)}
+                          <strong className="text-teal" style={{ fontSize: 15 }}>
+                            {formatCurrency(paise, cur)}
                           </strong>
                         </div>
-                        {(trip.plannedRoutePlan.savedKm ?? 0) > 0 ? (
-                          <div
-                            style={{
-                              marginTop: 6,
-                              paddingTop: 6,
-                              borderTop: '1px solid var(--border)',
-                              color: 'var(--success)',
-                              fontWeight: 700,
-                            }}
-                          >
-                            Savings: {trip.plannedRoutePlan.savedKm} km •{' '}
-                            {formatDuration(trip.plannedRoutePlan.savedMinutes ?? 0)} •{' '}
-                            {formatCurrency(trip.plannedRoutePlan.savedPetrolPaise ?? 0, cur)} Petrol
-                          </div>
-                        ) : (
-                          <div className="text-muted" style={{ marginTop: 4 }}>
-                            Your typed order is already the shortest route!
-                          </div>
-                        )}
                       </div>
-                    )}
-
-                    {(trip.plannedRoutePlan.alternatives?.length ?? 0) > 1 ? (
-                      <div className="chip-row" style={{ marginBottom: 8 }}>
-                        {trip.plannedRoutePlan.alternatives!.map((opt, idx) => {
-                          const isSel = (trip.plannedRoutePlan!.selectedOptionIndex ?? 0) === idx;
-                          return (
-                            <button
-                              key={idx}
-                              type="button"
-                              disabled={trLoading}
-                              className={`chip ${isSel ? 'active' : ''}`}
-                              onClick={async () => {
-                                if (isSel) return;
-                                setTrLoading(true);
-                                try {
-                                  const updated = await switchRouteOption(
-                                    trip.plannedRoutePlan!,
-                                    idx
-                                  );
-                                  await TripRepository.updateTrip(
-                                    trip.id,
-                                    { plannedRoutePlan: updated },
-                                    userId
-                                  );
-                                  await loadBundle();
-                                } finally {
-                                  setTrLoading(false);
-                                }
-                              }}
-                            >
-                              {idx === 0 ? 'Option 1 (Best)' : `Option ${idx + 1}`} •{' '}
-                              {opt.totalDistanceKm} km
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      canEdit &&
-                      trip.plannedRoutePlan.stops.length >= 2 && (
-                        <div className="chip-row" style={{ marginBottom: 8 }}>
-                          <span className="chip active">
-                            Option 1 (Best) • {trip.plannedRoutePlan.totalDistanceKm} km
-                          </span>
+                      {valid && (
+                        <div style={{ marginTop: 8, display: 'flex', justifyContent: 'flex-end' }}>
                           <button
                             type="button"
-                            className="chip"
-                            disabled={trLoading}
-                            onClick={async () => {
-                              setTrLoading(true);
-                              try {
-                                const rp = trip.plannedRoutePlan!;
-                                const summary = await computeShortestRoute({
-                                  startSpot: rp.startSpot,
-                                  stops: rp.stops,
-                                  returnToStart: rp.returnToStart,
-                                  mileageKmPerL: rp.mileageKmPerL,
-                                  petrolPricePerL: rp.petrolPricePerL,
-                                });
-                                await TripRepository.updateTrip(
-                                  trip.id,
-                                  { plannedRoutePlan: summary },
-                                  userId
-                                );
-                                await loadBundle();
-                              } finally {
-                                setTrLoading(false);
-                              }
-                            }}
+                            className="btn btn-sm btn-teal"
+                            onClick={() =>
+                              saveItems([
+                                ...items,
+                                {
+                                  id: `${Date.now()}-petrol-km`,
+                                  title: `Petrol (${km} km)`,
+                                  amountPaise: paise,
+                                  isPerPerson: false,
+                                },
+                              ])
+                            }
                           >
-                            {trLoading ? 'Loading...' : '+ Load Option 2 & 3'}
+                            + Add Petrol to Plan
                           </button>
                         </div>
-                      )
-                    )}
-
-                    <RouteSummaryDetails routePlan={trip.plannedRoutePlan} currency={cur} />
-                    <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                      <a
-                        href={trip.plannedRoutePlan.googleMapsUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="btn btn-sm btn-outline"
-                        style={{ textDecoration: 'none' }}
-                      >
-                        Open in Google Maps
-                      </a>
-                      {canEdit && (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-teal"
-                          onClick={() =>
-                            saveItems([
-                              ...items,
-                              {
-                                id: `${Date.now()}-petrol`,
-                                title: `Petrol (${trip.plannedRoutePlan!.totalDistanceKm} km)`,
-                                amountPaise: trip.plannedRoutePlan!.estimatedPetrolPaise,
-                                isPerPerson: false,
-                              },
-                            ])
-                          }
-                        >
-                          + Add Petrol to Plan
-                        </button>
-                      )}
-                      {canEdit && (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline"
-                          style={{ color: '#DC2626', borderColor: '#FCA5A5' }}
-                          onClick={async () => {
-                            if (!window.confirm('Delete saved route plan?')) return;
-                            await TripRepository.updateTrip(
-                              trip.id,
-                              { plannedRoutePlan: undefined },
-                              userId
-                            );
-                            await loadBundle();
-                          }}
-                        >
-                          <Trash2 size={14} /> Delete Route
-                        </button>
                       )}
                     </div>
                   </div>
-                  );
-                })()}
-              </div>
+                );
+              })()}
             </>
           );
         })()}
@@ -2928,6 +2629,9 @@ export const TripDashboardView: React.FC<{
             }
           />
         )}
+        <footer className="app-footer">
+          Trip Xpense &bull; Created by <strong>Dhananjay Ranate</strong>
+        </footer>
       </main>
 
       {canEdit && tab !== 'planner' && (

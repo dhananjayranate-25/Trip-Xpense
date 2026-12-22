@@ -228,31 +228,38 @@ export const App: React.FC = () => {
     window.history.replaceState(null, '', qs ? `?${qs}` : window.location.pathname);
   };
 
-  if (selectedTrip) {
-    return (
-      <TripDashboardView
-        tripId={selectedTrip.id}
-        initialTrip={selectedTrip}
-        userId={user.id}
-        isReadOnly={isReadOnly}
-        onBack={closeTrip}
-      />
-    );
-  }
-
   return (
-    <TripsHomeView
-      user={user}
-      isOnline={isOnline}
-      theme={theme}
-      isReadOnly={isReadOnly}
-      onAdminLogin={handleAdminUnlock}
-      onAdminLogout={handleAdminLogout}
-      onChangeAdminCredentials={handleChangeAdminCredentials}
-      onToggleTheme={toggleTheme}
-      onOpenTrip={openTrip}
-      canInstallPwa={installPrompt !== null}
-      onInstallPwa={handleInstallPwa}
-    />
+    <>
+      <div className="aurora-bg" aria-hidden="true">
+        <span className="aurora-orb orb-1" />
+        <span className="aurora-orb orb-2" />
+        <span className="aurora-orb orb-3" />
+      </div>
+      <div key={selectedTrip ? `trip-${selectedTrip.id}` : 'home'} className="page-transition">
+        {selectedTrip ? (
+          <TripDashboardView
+            tripId={selectedTrip.id}
+            initialTrip={selectedTrip}
+            userId={user.id}
+            isReadOnly={isReadOnly}
+            onBack={closeTrip}
+          />
+        ) : (
+          <TripsHomeView
+            user={user}
+            isOnline={isOnline}
+            theme={theme}
+            isReadOnly={isReadOnly}
+            onAdminLogin={handleAdminUnlock}
+            onAdminLogout={handleAdminLogout}
+            onChangeAdminCredentials={handleChangeAdminCredentials}
+            onToggleTheme={toggleTheme}
+            onOpenTrip={openTrip}
+            canInstallPwa={installPrompt !== null}
+            onInstallPwa={handleInstallPwa}
+          />
+        )}
+      </div>
+    </>
   );
 };

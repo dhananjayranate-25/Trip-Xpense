@@ -1,15 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import {
   Archive,
+  Calculator,
+  Calendar,
+  ChevronRight,
   Cloud,
   CloudOff,
+  Compass,
   Download,
   Edit3,
+  Eye,
+  EyeOff,
   Lock,
   LogOut,
+  MapPin,
   Moon,
   Plus,
   Settings,
+  StickyNote,
   Sun,
   Trash2,
   Unlock,
@@ -18,7 +26,7 @@ import {
 import { TripRepository } from '../data/tripRepository';
 import { computeMemberSummaries, computeTripSummary } from '../domain/financialEngine';
 import { syncPendingQueue } from '../services/firebaseSync';
-import type { AppUser, Trip, TripNoteItem, TripStatus } from '../types/models';
+import type { AppUser, Trip, TripNoteItem } from '../types/models';
 import { formatCurrency, parseToPaise, SUPPORTED_CURRENCIES, toEditableAmount } from '../utils/currency';
 import { getCurrentHistoryState, pushAppHistory } from '../utils/navigationHistory';
 import { BudgetPlannerView } from './BudgetPlannerView';
@@ -57,9 +65,6 @@ export const TripsHomeView: React.FC<{
 }) => {
   const [trips, setTrips] = useState<Trip[]>([]);
   const [summaries, setSummaries] = useState<Record<string, TripCardSummary>>({});
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<TripStatus | 'all'>('all');
-  const [showArchived, setShowArchived] = useState(false);
   const [homeSection, setHomeSection] = useState<'trips' | 'planner' | 'notepad'>(() => {
     if (typeof window === 'undefined') return 'trips';
     const sec = new URLSearchParams(window.location.search).get('section');
@@ -85,9 +90,11 @@ export const TripsHomeView: React.FC<{
   const ignoringPopModalRef = React.useRef(false);
   const [adminId, setAdminId] = useState('');
   const [adminPass, setAdminPass] = useState('');
+  const [showAdminPass, setShowAdminPass] = useState(false);
   const [adminError, setAdminError] = useState<string | null>(null);
   const [newAdminId, setNewAdminId] = useState('');
   const [newAdminPass, setNewAdminPass] = useState('');
+  const [showNewAdminPass, setShowNewAdminPass] = useState(false);
   const [credStatus, setCredStatus] = useState<string | null>(null);
 
   useEffect(() => {
@@ -290,15 +297,7 @@ export const TripsHomeView: React.FC<{
     }
   };
 
-  const filtered = trips.filter((t) => {
-    if (t.isArchived !== showArchived) return false;
-    if (statusFilter !== 'all' && t.status !== statusFilter) return false;
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      return t.name.toLowerCase().includes(q) || t.destination.toLowerCase().includes(q);
-    }
-    return true;
-  });
+  const filtered = trips.filter((t) => !t.isArchived);
 
   const handleExportBackup = async () => {
     const json = await TripRepository.exportAllJson();
@@ -313,10 +312,15 @@ export const TripsHomeView: React.FC<{
 
   return (
     <div className="app-shell">
-      <header className="top-bar">
-        <div className="top-bar-title">
-          <h1>Trip Xpense</h1>
-          <span>Plan Together. Spend Smarter. Settle Easier.</span>
+      <header className="top-bar home-header">
+        <div className="home-brand">
+          <div className="home-brand-icon" aria-hidden="true">
+            <Compass size={20} />
+          </div>
+          <div className="top-bar-title">
+            <h1>Trip Xpense</h1>
+            <span>Plan Together. Spend Smarter. Settle Easier.</span>
+          </div>
         </div>
         <div className="top-actions">
           {canInstallPwa && (
@@ -389,66 +393,40 @@ export const TripsHomeView: React.FC<{
       )}
 
       <main className="content">
-        <div
-          style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}
-        >
+        <div className="home-seg-nav" role="tablist" aria-label="Home sections">
           <button
             type="button"
-            className={`btn ${homeSection === 'trips' ? 'btn-primary' : 'btn-outline'}`}
-            style={{ flex: 1, minWidth: 95 }}
+            role="tab"
+            aria-selected={homeSection === 'trips'}
+            className={`home-seg-btn ${homeSection === 'trips' ? 'active' : ''}`}
             onClick={() => switchHomeSection('trips')}
           >
-            Trips ({trips.filter((t) => !t.isArchived).length})
+            <Compass size={15} />
+            <span>Trips</span>
+            <span className="home-seg-count">{trips.filter((t) => !t.isArchived).length}</span>
           </button>
           <button
             type="button"
-            className={`btn ${homeSection === 'planner' ? 'btn-teal' : 'btn-outline'}`}
-            style={{ flex: 1, minWidth: 120 }}
+            role="tab"
+            aria-selected={homeSection === 'planner'}
+            className={`home-seg-btn ${homeSection === 'planner' ? 'active teal' : ''}`}
             onClick={() => switchHomeSection('planner')}
           >
-            Budget Planner
+            <Calculator size={15} />
+            <span>Planner</span>
           </button>
           <button
             type="button"
-            className={`btn ${homeSection === 'notepad' ? 'btn-teal' : 'btn-outline'}`}
-            style={{ flex: 1, minWidth: 100 }}
+            role="tab"
+            aria-selected={homeSection === 'notepad'}
+            className={`home-seg-btn ${homeSection === 'notepad' ? 'active teal' : ''}`}
             onClick={() => switchHomeSection('notepad')}
           >
-            Notepad ({homeNotepadItems.filter((n) => !n.isDone).length})
+            <StickyNote size={15} />
+            <span>Notes</span>
+            <span className="home-seg-count">{homeNotepadItems.filter((n) => !n.isDone).length}</span>
           </button>
         </div>
-
-        {homeSection === 'trips' && (
-          <>
-            <input
-              className="field"
-              placeholder="Search trips by name or destination..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-
-            <div className="chip-row">
-              {(['all', 'upcoming', 'ongoing', 'completed', 'settled'] as const).map((s) => (
-                <button
-                  key={s}
-                  className={`chip ${statusFilter === s && !showArchived ? 'active' : ''}`}
-                  onClick={() => {
-                    setStatusFilter(s);
-                    setShowArchived(false);
-                  }}
-                >
-                  {s === 'all' ? 'All' : s.charAt(0).toUpperCase() + s.slice(1)}
-                </button>
-              ))}
-              <button
-                className={`chip ${showArchived ? 'active' : ''}`}
-                onClick={() => setShowArchived(!showArchived)}
-              >
-                Archived
-              </button>
-            </div>
-          </>
-        )}
 
         {homeSection === 'planner' ? (
           <BudgetPlannerView isReadOnly={false} isOnline={isOnline} />
@@ -467,100 +445,172 @@ export const TripsHomeView: React.FC<{
             }}
           />
         ) : filtered.length === 0 ? (
-          <div className="card" style={{ textAlign: 'center', padding: 36 }}>
+          <div className="home-empty-card">
+            <div className="home-empty-icon">
+              <Compass size={26} />
+            </div>
             <h3 style={{ margin: '0 0 6px' }}>No trips yet</h3>
-            <p className="text-muted">
+            <p className="text-muted" style={{ maxWidth: 320, margin: '0 auto' }}>
               Tap "New Trip" to manage group funds, cash/online balances, and settlements.
             </p>
           </div>
         ) : (
-          filtered.map((t) => {
-            const sum = summaries[t.id];
-            return (
-              <div
-                key={t.id}
-                className="card"
-                style={{ cursor: 'pointer' }}
-                onClick={() => onOpenTrip(t)}
-              >
-                <div className="row-between">
-                  <div>
-                    <strong style={{ fontSize: 16 }}>{t.name}</strong>
-                    <div className="text-muted">
-                      {t.destination ? `${t.destination} • ` : ''}
-                      {new Date(t.startDate).toLocaleDateString()} –{' '}
-                      {new Date(t.endDate).toLocaleDateString()}
+          <>
+            {filtered.length > 0 && (() => {
+              const totalFund = filtered.reduce(
+                (acc, t) => acc + (summaries[t.id]?.totalContributionsPaise ?? 0),
+                0
+              );
+              const totalExp = filtered.reduce(
+                (acc, t) => acc + (summaries[t.id]?.totalExpensesPaise ?? 0),
+                0
+              );
+              const totalRem = totalFund - totalExp;
+              const overviewCur = filtered[0]?.currency || user.defaultCurrency || 'INR';
+              return (
+                <div className="home-overview-strip">
+                  <div className="home-overview-tile">
+                    <div className="home-overview-label">Total Fund</div>
+                    <div className="home-overview-value">
+                      {formatCurrency(totalFund, overviewCur)}
                     </div>
                   </div>
-                  <span className="chip active">{t.status.toUpperCase()}</span>
+                  <div className="home-overview-tile">
+                    <div className="home-overview-label">Total Spent</div>
+                    <div className="home-overview-value">
+                      {formatCurrency(totalExp, overviewCur)}
+                    </div>
+                  </div>
+                  <div className="home-overview-tile">
+                    <div className="home-overview-label">Balance</div>
+                    <div className={`home-overview-value ${totalRem >= 0 ? 'teal' : 'text-error'}`}>
+                      {formatCurrency(totalRem, overviewCur)}
+                    </div>
+                  </div>
                 </div>
+              );
+            })()}
 
+            {filtered.map((t) => {
+              const sum = summaries[t.id];
+              const fund = sum?.totalContributionsPaise ?? 0;
+              const exp = sum?.totalExpensesPaise ?? 0;
+              const rem = sum?.remainingGroupFundPaise ?? 0;
+              const pct = fund > 0 ? Math.min(100, Math.round((exp / fund) * 100)) : 0;
+              const progressClass = exp > fund && fund > 0 ? 'over' : pct >= 85 ? 'warn' : '';
+              return (
                 <div
-                  className="row-between"
-                  style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border)' }}
+                  key={t.id}
+                  className={`trip-card status-${t.status}`}
+                  onClick={() => onOpenTrip(t)}
                 >
-                  <div>
-                    <div className="text-muted">Group Fund</div>
-                    <strong>
-                      {formatCurrency(sum?.totalContributionsPaise ?? 0, t.currency)}
-                    </strong>
+                  <div className="trip-card-head">
+                    <div style={{ minWidth: 0 }}>
+                      <h3 className="trip-card-title">{t.name}</h3>
+                      <div className="trip-card-meta">
+                        {t.destination && (
+                          <span className="trip-meta-item">
+                            <MapPin size={12} /> {t.destination}
+                          </span>
+                        )}
+                        <span className="trip-meta-item">
+                          <Calendar size={12} />
+                          {new Date(t.startDate).toLocaleDateString()} –{' '}
+                          {new Date(t.endDate).toLocaleDateString()}
+                        </span>
+                      </div>
+                    </div>
+                    <span className={`trip-status-pill status-${t.status}`}>
+                      <span className="dot" />
+                      {t.status}
+                    </span>
                   </div>
-                  <div>
-                    <div className="text-muted">Expenses</div>
-                    <strong>{formatCurrency(sum?.totalExpensesPaise ?? 0, t.currency)}</strong>
+
+                  {fund > 0 && (
+                    <div className="trip-progress-wrap">
+                      <div className="trip-progress-meta">
+                        <span>Fund Usage</span>
+                        <span>{pct}% spent</span>
+                      </div>
+                      <div className="trip-progress-track">
+                        <div
+                          className={`trip-progress-fill ${progressClass}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="trip-stats-grid">
+                    <div>
+                      <div className="trip-stat-label">Group Fund</div>
+                      <div className="trip-stat-value">{formatCurrency(fund, t.currency)}</div>
+                    </div>
+                    <div>
+                      <div className="trip-stat-label">Expenses</div>
+                      <div className="trip-stat-value">{formatCurrency(exp, t.currency)}</div>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <div className="trip-stat-label">Remaining</div>
+                      <div className={`trip-stat-value ${rem < 0 ? 'negative' : 'positive'}`}>
+                        {formatCurrency(rem, t.currency)}
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <div className="text-muted">Remaining</div>
-                    <strong className="text-teal">
-                      {formatCurrency(sum?.remainingGroupFundPaise ?? 0, t.currency)}
-                    </strong>
+
+                  <div className="trip-card-footer">
+                    {!isReadOnly && (
+                      <div
+                        style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button className="btn btn-sm btn-outline" onClick={() => openEditModal(t)}>
+                          <Edit3 size={13} /> Edit
+                        </button>
+                        <button
+                          className="btn btn-sm btn-outline"
+                          onClick={async () => {
+                            await TripRepository.updateTrip(
+                              t.id,
+                              { isArchived: !t.isArchived },
+                              user.id
+                            );
+                            await loadData();
+                          }}
+                        >
+                          <Archive size={13} /> {t.isArchived ? 'Unarchive' : 'Archive'}
+                        </button>
+                        <button
+                          className="btn btn-sm btn-danger"
+                          onClick={() =>
+                            setConfirmAction({
+                              title: 'Delete Trip?',
+                              message: `Are you sure you want to delete "${t.name}"?`,
+                              confirmLabel: 'Delete',
+                              onConfirm: async () => {
+                                await TripRepository.softDeleteTrip(t.id, user.id);
+                                setDeletedTripUndo(t);
+                                await loadData();
+                              },
+                            })
+                          }
+                        >
+                          <Trash2 size={13} /> Delete
+                        </button>
+                      </div>
+                    )}
+                    <span className="trip-open-hint">
+                      Open Trip <ChevronRight size={14} />
+                    </span>
                   </div>
                 </div>
-
-                {!isReadOnly && (
-                  <div
-                    style={{ display: 'flex', gap: 8, marginTop: 10 }}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <button className="btn btn-sm btn-outline" onClick={() => openEditModal(t)}>
-                      <Edit3 size={13} /> Edit
-                    </button>
-                    <button
-                      className="btn btn-sm btn-outline"
-                      onClick={async () => {
-                        await TripRepository.updateTrip(
-                          t.id,
-                          { isArchived: !t.isArchived },
-                          user.id
-                        );
-                        await loadData();
-                      }}
-                    >
-                      <Archive size={13} /> {t.isArchived ? 'Unarchive' : 'Archive'}
-                    </button>
-                    <button
-                      className="btn btn-sm btn-danger"
-                      onClick={() =>
-                        setConfirmAction({
-                          title: 'Delete Trip?',
-                          message: `Are you sure you want to delete "${t.name}"?`,
-                          confirmLabel: 'Delete',
-                          onConfirm: async () => {
-                            await TripRepository.softDeleteTrip(t.id, user.id);
-                            setDeletedTripUndo(t);
-                            await loadData();
-                          },
-                        })
-                      }
-                    >
-                      <Trash2 size={13} /> Delete
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })
+              );
+            })}
+          </>
         )}
+        <footer className="app-footer">
+          Trip Xpense &bull; Created by <strong>Dhananjay Ranate</strong>
+        </footer>
       </main>
 
       {!isReadOnly && homeSection === 'trips' && (
@@ -735,6 +785,74 @@ export const TripsHomeView: React.FC<{
                 />
               </label>
             )}
+            {!isReadOnly && (() => {
+              const archivedTrips = trips.filter((t) => t.isArchived);
+              return (
+                <div className="card" style={{ marginBottom: 10 }}>
+                  <strong style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+                    <Archive size={16} color="var(--teal)" /> Archived Trips ({archivedTrips.length})
+                  </strong>
+                  {archivedTrips.length === 0 ? (
+                    <div className="text-muted">No archived trips.</div>
+                  ) : (
+                    archivedTrips.map((t) => (
+                      <div
+                        key={t.id}
+                        className="row-between"
+                        style={{
+                          padding: '8px 0',
+                          borderTop: '1px solid var(--border)',
+                          gap: 8,
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <strong style={{ display: 'block', fontSize: 13 }}>{t.name}</strong>
+                          <span className="text-muted">
+                            {new Date(t.startDate).toLocaleDateString()} –{' '}
+                            {new Date(t.endDate).toLocaleDateString()}
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-teal"
+                            onClick={async () => {
+                              await TripRepository.updateTrip(
+                                t.id,
+                                { isArchived: false },
+                                user.id
+                              );
+                              await loadData();
+                            }}
+                          >
+                            Unarchive
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-danger"
+                            onClick={() => {
+                              closeHomeModal('settings');
+                              setConfirmAction({
+                                title: 'Delete Trip?',
+                                message: `Are you sure you want to delete "${t.name}"?`,
+                                confirmLabel: 'Delete',
+                                onConfirm: async () => {
+                                  await TripRepository.softDeleteTrip(t.id, user.id);
+                                  setDeletedTripUndo(t);
+                                  await loadData();
+                                },
+                              });
+                            }}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              );
+            })()}
             {!isReadOnly && (
               <div className="card" style={{ marginBottom: 10 }}>
                 <strong style={{ display: 'block', marginBottom: 8 }}>
@@ -768,15 +886,37 @@ export const TripsHomeView: React.FC<{
                     required
                   />
                   <label className="label">New Password</label>
-                  <input
-                    className="field"
-                    type="password"
-                    value={newAdminPass}
-                    onChange={(e) => setNewAdminPass(e.target.value)}
-                    placeholder="Minimum 4 characters"
-                    minLength={4}
-                    required
-                  />
+                  <div style={{ position: 'relative', marginBottom: 10 }}>
+                    <input
+                      className="field"
+                      type={showNewAdminPass ? 'text' : 'password'}
+                      value={newAdminPass}
+                      onChange={(e) => setNewAdminPass(e.target.value)}
+                      placeholder="Minimum 4 characters"
+                      minLength={4}
+                      required
+                      style={{ marginBottom: 0, paddingRight: 42 }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewAdminPass((v) => !v)}
+                      title={showNewAdminPass ? 'Hide password' : 'Show password'}
+                      style={{
+                        position: 'absolute',
+                        right: 8,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        background: 'none',
+                        border: 'none',
+                        color: 'var(--text-muted)',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        padding: 4,
+                      }}
+                    >
+                      {showNewAdminPass ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
                   <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
                     Update Admin Credentials
                   </button>
@@ -823,14 +963,36 @@ export const TripsHomeView: React.FC<{
                 required
               />
               <label className="label">Password</label>
-              <input
-                className="field"
-                type="password"
-                value={adminPass}
-                onChange={(e) => setAdminPass(e.target.value)}
-                placeholder="Enter Password"
-                required
-              />
+              <div style={{ position: 'relative', marginBottom: 10 }}>
+                <input
+                  className="field"
+                  type={showAdminPass ? 'text' : 'password'}
+                  value={adminPass}
+                  onChange={(e) => setAdminPass(e.target.value)}
+                  placeholder="Enter Password"
+                  required
+                  style={{ marginBottom: 0, paddingRight: 42 }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowAdminPass((v) => !v)}
+                  title={showAdminPass ? 'Hide password' : 'Show password'}
+                  style={{
+                    position: 'absolute',
+                    right: 8,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--text-muted)',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    padding: 4,
+                  }}
+                >
+                  {showAdminPass ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
               <div className="row-between">
                 <button
                   type="button"

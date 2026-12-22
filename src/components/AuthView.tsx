@@ -233,6 +233,9 @@ export const AuthView: React.FC<{ onSignedIn: (user: AppUser) => void }> = ({ on
         <WifiOff size={18} />
         Continue in Offline Local Mode
       </button>
+      <footer className="app-footer">
+        Trip Xpense &bull; Created by <strong>Dhananjay Ranate</strong>
+      </footer>
     </div>
   );
 };

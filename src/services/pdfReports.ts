@@ -204,8 +204,14 @@ function drawKpiCards(doc: jsPDF, y: number, cards: KpiCard[]): number {
   return y + cardHeight + 8;
 }
 
-function addSectionTitle(doc: jsPDF, text: string, y: number, accent: RGB = PALETTE.teal): number {
-  const safeY = ensureSpace(doc, y, 22);
+function addSectionTitle(
+  doc: jsPDF,
+  text: string,
+  y: number,
+  accent: RGB = PALETTE.teal,
+  minSpace = 42
+): number {
+  const safeY = ensureSpace(doc, y, minSpace);
   const pageWidth = doc.internal.pageSize.getWidth();
 
   // Left vertical accent pill
@@ -492,13 +498,13 @@ export async function exportCompleteTripPdf(params: {
           ];
         }),
         columnStyles: {
-          0: { cellWidth: 23 },
+          0: { cellWidth: 25 },
           1: { fontStyle: 'bold' },
-          2: { cellWidth: 24 },
-          3: { cellWidth: 16 },
-          4: { halign: 'right', cellWidth: 26 },
-          5: { cellWidth: 35 },
-          6: { halign: 'right', fontStyle: 'bold', cellWidth: 22 },
+          2: { cellWidth: 23 },
+          3: { cellWidth: 20 },
+          4: { halign: 'right', cellWidth: 25 },
+          5: { cellWidth: 34 },
+          6: { halign: 'right', fontStyle: 'bold', cellWidth: 21 },
         },
       });
     } else {
